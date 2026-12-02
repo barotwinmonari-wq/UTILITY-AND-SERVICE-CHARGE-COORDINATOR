@@ -29,6 +29,7 @@ import {
   googleSignOut,
   setManualAccessToken,
   isRunningInIframe,
+  OAUTH_CONFIG_INFO,
 } from '../utils/googleAuth';
 import { GoogleSignInButton } from './GoogleSignInButton';
 import {
@@ -41,6 +42,7 @@ import {
   ArrowUpRight,
   ShieldCheck,
   Check,
+  Copy,
   Clock,
   Layers,
   ToggleLeft,
@@ -118,6 +120,7 @@ export const GoogleSheetsSettings: React.FC<GoogleSheetsSettingsProps> = ({
   const [isLoggingIn, setIsLoggingIn] = useState<boolean>(false);
   const [loginError, setLoginError] = useState<string | null>(null);
   const [loginErrorCode, setLoginErrorCode] = useState<string | null>(null);
+  const [copiedDomain, setCopiedDomain] = useState<boolean>(false);
 
   // Manual Token Input State
   const [showManualToken, setShowManualToken] = useState<boolean>(false);
@@ -660,9 +663,36 @@ export const GoogleSheetsSettings: React.FC<GoogleSheetsSettingsProps> = ({
                       {loginError}
                     </div>
                     {isFirebaseUnauthorizedDomain && (
-                      <code className="mt-2 block break-all rounded bg-amber-100 dark:bg-amber-900/50 px-2 py-1.5 font-mono text-[11px] text-amber-950 dark:text-amber-100">
-                        {window.location.hostname}
-                      </code>
+                      <div className="mt-2 flex items-center gap-2">
+                        <code className="flex-1 break-all rounded bg-amber-100 dark:bg-amber-900/50 px-2 py-1.5 font-mono text-[11px] text-amber-950 dark:text-amber-100">
+                          {window.location.hostname}
+                        </code>
+                        <button
+                          type="button"
+                          onClick={() => {
+                            if (typeof navigator !== 'undefined' && navigator.clipboard) {
+                              navigator.clipboard.writeText(window.location.hostname).then(() => {
+                                setCopiedDomain(true);
+                                setTimeout(() => setCopiedDomain(false), 2000);
+                              }).catch(() => {});
+                            }
+                          }}
+                          className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded bg-amber-100 hover:bg-amber-200 dark:bg-amber-900/60 dark:hover:bg-amber-900 text-amber-900 dark:text-amber-100 text-[11px] font-semibold border border-amber-300 dark:border-amber-700 shrink-0 transition-colors"
+                          title="Copy domain name"
+                        >
+                          {copiedDomain ? (
+                            <>
+                              <Check className="w-3 h-3 text-emerald-600 dark:text-emerald-400" />
+                              <span>Copied</span>
+                            </>
+                          ) : (
+                            <>
+                              <Copy className="w-3 h-3" />
+                              <span>Copy</span>
+                            </>
+                          )}
+                        </button>
+                      </div>
                     )}
                   </div>
                 </div>
@@ -682,15 +712,27 @@ export const GoogleSheetsSettings: React.FC<GoogleSheetsSettingsProps> = ({
                     </span>
                   </button>
 
-                  <a
-                    href={typeof window !== 'undefined' ? window.location.href : '#'}
-                    target="_blank"
-                    rel="noopener noreferrer"
-                    className="w-full inline-flex items-center justify-center gap-1.5 px-3 py-1.5 text-xs font-semibold text-amber-900 dark:text-amber-100 bg-amber-100/80 hover:bg-amber-200/80 dark:bg-amber-900/50 dark:hover:bg-amber-900 rounded-lg border border-amber-300 dark:border-amber-700 transition-colors"
-                  >
-                    <ExternalLink className="w-3.5 h-3.5" />
-                    <span>Open App in Full Browser Tab to Sign In</span>
-                  </a>
+                  {isFirebaseUnauthorizedDomain ? (
+                    <a
+                      href={`https://console.firebase.google.com/project/${OAUTH_CONFIG_INFO.projectId}/authentication/settings`}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      className="w-full inline-flex items-center justify-center gap-1.5 px-3 py-1.5 text-xs font-semibold text-amber-900 dark:text-amber-100 bg-amber-100/80 hover:bg-amber-200/80 dark:bg-amber-900/50 dark:hover:bg-amber-900 rounded-lg border border-amber-300 dark:border-amber-700 transition-colors"
+                    >
+                      <ExternalLink className="w-3.5 h-3.5" />
+                      <span>Open Firebase Authorized Domains Settings</span>
+                    </a>
+                  ) : (
+                    <a
+                      href={typeof window !== 'undefined' ? window.location.href : '#'}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      className="w-full inline-flex items-center justify-center gap-1.5 px-3 py-1.5 text-xs font-semibold text-amber-900 dark:text-amber-100 bg-amber-100/80 hover:bg-amber-200/80 dark:bg-amber-900/50 dark:hover:bg-amber-900 rounded-lg border border-amber-300 dark:border-amber-700 transition-colors"
+                    >
+                      <ExternalLink className="w-3.5 h-3.5" />
+                      <span>Open App in Full Browser Tab to Sign In</span>
+                    </a>
+                  )}
                 </div>
               </div>
             )}

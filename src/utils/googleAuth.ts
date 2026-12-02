@@ -276,7 +276,7 @@ export function triggerGoogleSignIn(
       } else if (code === 'auth/unauthorized-domain') {
         onError(
           createAuthError(
-            `Domain "${hostname}" is not in Firebase Authorized Domains (auth/unauthorized-domain). Add "${hostname}" in Firebase Authentication → Settings → Authorized domains, or open the app in a full browser tab.`,
+            `This deployed domain ("${hostname}") is not yet listed in Firebase Authorized Domains (auth/unauthorized-domain). Add "${hostname}" in Firebase Console → Authentication → Settings → Authorized domains, then click Retry below.`,
             code
           )
         );

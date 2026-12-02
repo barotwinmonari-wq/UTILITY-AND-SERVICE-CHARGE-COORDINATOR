@@ -14,36 +14,39 @@ import { METERS_CATALOG, DEFAULT_WATER_RATE_PER_M3 } from '../data/meterCatalog'
 
 export const DEFAULT_SUMMARY_SHEET_NAME = 'Overview Summary';
 
-// Clean, unique default Google Sheet tab title for every meter in the catalog
+export const CURRENT_SHEETS_CONFIG_VERSION = 2;
+
+// Exact sheet tab name matching each of the 18 meters in the catalog
 export const DEFAULT_METER_TAB_TITLES: Record<string, string> = {
   'w-naiposha-kanjo': 'Naiposha Kanjo Meter',
-  'w-naiposha-internal': 'Naiposha Kanjo Internal',
+  'w-naiposha-internal': 'Naiposha Kanjo Internal Meter',
   'w-tea-pods': 'Tea Pods Meter',
   'w-browns': 'Browns Water Meter',
-  'w-project-pamoja': 'Project Pamoja Meter',
+  'w-project-pamoja': 'Project Pamoja Water Meter',
   'w-camp-6': 'Camp 6 Water Meter',
   'wd-tta': 'TTA Water Meter',
-  'wd-wra': 'WRA-WRMA Water Meter',
-  'ep-naiposha': 'Postpaid - Naiposha',
-  'ep-bh1-browns': 'Postpaid - Borehole 1',
-  'ep-camp6-bh2': 'Postpaid - Camp 6 BH2',
-  'et-naiposha': 'Prepaid - NAIPOSHA',
-  'et-naishola-grounds': 'Prepaid - NAISHOLA',
-  'et-camp2-jacks': 'Prepaid - CAMP 2 JACKS',
-  'et-gpf-office': 'Prepaid - GPF OFFICE',
-  'et-gathoni-house': 'Prepaid - GATHONI HOUSE',
-  'et-camp1-mbiriri': 'Prepaid - CAMP 1 MBIRIRI',
-  'et-camp2b-simos': 'Prepaid - CAMP 2B SIMOS',
+  'wd-wra': 'WRA - WRMA Water Meter',
+  'ep-naiposha': 'Naiposha Electricity Meter',
+  'ep-bh1-browns': 'Borehole 1 Browns Electricity Meter',
+  'ep-camp6-bh2': 'Camp Six Borehole 2 Electricity Meter',
+  'et-naiposha': 'NAIPOSHA',
+  'et-naishola-grounds': 'NAISHOLA GROUNDS',
+  'et-camp2-jacks': '(CAMP 2) JACKS SIDE',
+  'et-gpf-office': 'GPF OFFICE AND KITCHEN',
+  'et-gathoni-house': 'GATHONI HOUSE UPSTAIRS 2ND HSE',
+  'et-camp1-mbiriri': 'CAMP 1 MBIRIRI & NICHOLAS SIDE & WASHROOM TANK',
+  'et-camp2b-simos': '(CAMP 2 B) SIMOS HOUSE',
 };
 
 export const DEFAULT_SHEETS_CONFIG: GoogleSheetsConfig = {
+  configVersion: CURRENT_SHEETS_CONFIG_VERSION,
   spreadsheetId: '',
   spreadsheetUrl: '',
   spreadsheetTitle: '',
   autoSyncEnabled: true,
   syncLayout: 'per_meter_tabs',
   summarySheetName: DEFAULT_SUMMARY_SHEET_NAME,
-  includeEmptyMeters: false,
+  includeEmptyMeters: true,
   worksheets: {
     water_weekly: 'Weekly Water',
     water_daily_special: 'Special Daily Water',
@@ -309,21 +312,35 @@ export function getSheetsConfig(): GoogleSheetsConfig {
   if (!raw) return DEFAULT_SHEETS_CONFIG;
   try {
     const parsed = JSON.parse(raw);
-    return {
+    const isLegacyVersion =
+      !parsed.configVersion || parsed.configVersion < CURRENT_SHEETS_CONFIG_VERSION;
+
+    const migrated: GoogleSheetsConfig = {
       ...DEFAULT_SHEETS_CONFIG,
       ...parsed,
+      configVersion: CURRENT_SHEETS_CONFIG_VERSION,
       worksheets: {
         ...DEFAULT_SHEETS_CONFIG.worksheets,
         ...(parsed.worksheets || {}),
       },
-      meterWorksheets: {
-        ...DEFAULT_METER_TAB_TITLES,
-        ...(parsed.meterWorksheets || {}),
-      },
+      meterWorksheets: isLegacyVersion
+        ? { ...DEFAULT_METER_TAB_TITLES }
+        : {
+            ...DEFAULT_METER_TAB_TITLES,
+            ...(parsed.meterWorksheets || {}),
+          },
       syncLayout: parsed.syncLayout || 'per_meter_tabs',
       summarySheetName: parsed.summarySheetName || DEFAULT_SUMMARY_SHEET_NAME,
-      includeEmptyMeters: Boolean(parsed.includeEmptyMeters),
+      includeEmptyMeters: isLegacyVersion
+        ? true
+        : parsed.includeEmptyMeters ?? true,
     };
+
+    if (isLegacyVersion) {
+      localStorage.setItem(CONFIG_KEY, JSON.stringify(migrated));
+    }
+
+    return migrated;
   } catch {
     return DEFAULT_SHEETS_CONFIG;
   }
@@ -331,7 +348,13 @@ export function getSheetsConfig(): GoogleSheetsConfig {
 
 export function saveSheetsConfig(config: GoogleSheetsConfig): void {
   if (typeof window === 'undefined') return;
-  localStorage.setItem(CONFIG_KEY, JSON.stringify(config));
+  localStorage.setItem(
+    CONFIG_KEY,
+    JSON.stringify({
+      ...config,
+      configVersion: CURRENT_SHEETS_CONFIG_VERSION,
+    })
+  );
 }
 
 export function getSyncLogs(): SyncLogEntry[] {

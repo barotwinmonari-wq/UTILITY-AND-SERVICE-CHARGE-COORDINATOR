@@ -50,8 +50,8 @@ export function exportComprehensiveUtilityWorkbook(
     dailyWater,
     postpaidPower,
     prepaidTokens,
-    { ...DEFAULT_SHEETS_CONFIG, includeEmptyMeters: false },
-    false
+    { ...DEFAULT_SHEETS_CONFIG, includeEmptyMeters: true },
+    true
   );
 
   // --- Sheet 1: Executive Summary + Per-Meter Directory ---

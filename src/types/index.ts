@@ -120,6 +120,7 @@ export interface GoogleSheetsWorksheetMapping {
 }
 
 export interface GoogleSheetsConfig {
+  configVersion?: number;
   spreadsheetId: string;
   spreadsheetUrl?: string;
   spreadsheetTitle?: string;

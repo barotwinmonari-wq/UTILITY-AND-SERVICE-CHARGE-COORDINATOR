@@ -107,6 +107,11 @@ export interface WeeklyComparison {
   totalCostKsh: number;
 }
 
+export type SpreadsheetSyncLayout =
+  | 'per_meter_tabs'
+  | 'category_stacked_tables'
+  | 'category_tabs';
+
 export interface GoogleSheetsWorksheetMapping {
   water_weekly: string;
   water_daily_special: string;
@@ -119,7 +124,11 @@ export interface GoogleSheetsConfig {
   spreadsheetUrl?: string;
   spreadsheetTitle?: string;
   autoSyncEnabled: boolean;
+  syncLayout?: SpreadsheetSyncLayout;
+  summarySheetName?: string;
+  includeEmptyMeters?: boolean;
   worksheets: GoogleSheetsWorksheetMapping;
+  meterWorksheets?: Record<string, string>;
   lastSyncTimestamp?: number;
   lastSyncStatus?: 'idle' | 'success' | 'error' | 'syncing';
   lastSyncMessage?: string;

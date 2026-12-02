@@ -1,4 +1,4 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useMemo } from 'react';
 import {
   GoogleSheetsConfig,
   SyncLogEntry,
@@ -8,6 +8,7 @@ import {
   ElectricityPostpaidReading,
   ElectricityPrepaidToken,
   AppUser,
+  SpreadsheetSyncLayout,
 } from '../types';
 import {
   parseSpreadsheetId,
@@ -16,17 +17,18 @@ import {
   getSyncLogs,
   clearSyncLogs,
   getPendingQueue,
-  clearPendingQueue,
   fetchSpreadsheetMetadata,
   pushAllLocalRecordsToSheet,
   disconnectSpreadsheet,
-  HEADERS_MAPPING,
+  buildMeterTableGroups,
+  DEFAULT_METER_TAB_TITLES,
+  DEFAULT_SUMMARY_SHEET_NAME,
 } from '../utils/googleSheetsSync';
 import {
   triggerGoogleSignIn,
+  triggerGISSignIn,
   googleSignOut,
   setManualAccessToken,
-  isAccessTokenValid,
 } from '../utils/googleAuth';
 import { GoogleSignInButton } from './GoogleSignInButton';
 import {
@@ -36,24 +38,25 @@ import {
   RefreshCw,
   ExternalLink,
   Trash2,
-  Database,
   ArrowUpRight,
   ShieldCheck,
   Check,
   Clock,
   Layers,
-  HelpCircle,
   ToggleLeft,
   ToggleRight,
-  Search,
-  ListOrdered,
   KeyRound,
   Info,
   Link2,
   Unlink,
   Zap,
-  Sparkles,
   Edit2,
+  Table2,
+  LayoutGrid,
+  ChevronDown,
+  ChevronUp,
+  RotateCcw,
+  X,
 } from 'lucide-react';
 
 interface GoogleSheetsSettingsProps {
@@ -98,10 +101,13 @@ export const GoogleSheetsSettings: React.FC<GoogleSheetsSettingsProps> = ({
     total: number;
     inserted: number;
     updated: number;
+    tablesSynced?: number;
     durationSeconds?: number;
   } | null>(null);
   const [pushError, setPushError] = useState<string | null>(null);
   const [pushSuccess, setPushSuccess] = useState<string | null>(null);
+  const [showPushConfirm, setShowPushConfirm] = useState<boolean>(false);
+  const [showMeterTabEditor, setShowMeterTabEditor] = useState<boolean>(true);
 
   // Spreadsheet edit toggle state
   const [isChangingSpreadsheet, setIsChangingSpreadsheet] = useState<boolean>(false);
@@ -111,6 +117,7 @@ export const GoogleSheetsSettings: React.FC<GoogleSheetsSettingsProps> = ({
   const [pendingQueue, setPendingQueue] = useState<PendingSyncItem[]>(getPendingQueue);
   const [isLoggingIn, setIsLoggingIn] = useState<boolean>(false);
   const [loginError, setLoginError] = useState<string | null>(null);
+  const [loginErrorCode, setLoginErrorCode] = useState<string | null>(null);
 
   // Manual Token Input State
   const [showManualToken, setShowManualToken] = useState<boolean>(false);
@@ -134,23 +141,56 @@ export const GoogleSheetsSettings: React.FC<GoogleSheetsSettingsProps> = ({
     }
   }, [accessToken, config.spreadsheetId]);
 
-  // Handle Google Login with Synchronous Click Trigger
+  // Handle Google Login with Synchronous Click Trigger (Firebase Auth)
   const handleLogin = () => {
     setIsLoggingIn(true);
     setLoginError(null);
+    setLoginErrorCode(null);
     triggerGoogleSignIn(
       (user, token) => {
         setIsLoggingIn(false);
+        setVerifyError(null);
+        setPushError(null);
         onAuthSuccess(user, token);
-        setVerifySuccess('Connected to Google Account successfully');
+        setVerifySuccess('Connected to Google Account with Google Sheets permission');
         if (config.spreadsheetId) {
           handleVerifySpreadsheet(config.spreadsheetId, false, token);
+        } else if (parseSpreadsheetId(sheetInput)) {
+          handleVerifySpreadsheet(sheetInput, true, token);
         }
       },
       (err) => {
         setIsLoggingIn(false);
         console.error(err);
+        setLoginErrorCode(err.code || null);
         setLoginError(err.message || 'Failed to authenticate with Google');
+      }
+    );
+  };
+
+  // Fallback: Direct Google Identity Services (GIS) Login (bypasses Firebase iframe cookies)
+  const handleGISLogin = () => {
+    setIsLoggingIn(true);
+    setLoginError(null);
+    setLoginErrorCode(null);
+    triggerGISSignIn(
+      (user, token) => {
+        setIsLoggingIn(false);
+        setVerifyError(null);
+        setPushError(null);
+        onAuthSuccess(user, token);
+        setVerifySuccess('Connected via Direct Google Sign-In with Google Sheets permission');
+        if (config.spreadsheetId) {
+          handleVerifySpreadsheet(config.spreadsheetId, false, token);
+        } else if (parseSpreadsheetId(sheetInput)) {
+          handleVerifySpreadsheet(sheetInput, true, token);
+        }
+      },
+      (err) => {
+        setIsLoggingIn(false);
+        console.error(err);
+        setLoginErrorCode(err.code || null);
+        setLoginError(err.message || 'Direct Google Sign-In failed');
       }
     );
   };
@@ -160,16 +200,23 @@ export const GoogleSheetsSettings: React.FC<GoogleSheetsSettingsProps> = ({
     if (!manualTokenInput.trim()) return;
     setIsApplyingToken(true);
     setLoginError(null);
+    setLoginErrorCode(null);
     try {
-      const user = await setManualAccessToken(manualTokenInput.trim());
-      onAuthSuccess(user, manualTokenInput.trim());
+      const cleanToken = manualTokenInput.trim();
+      const user = await setManualAccessToken(cleanToken);
+      setVerifyError(null);
+      setPushError(null);
+      onAuthSuccess(user, cleanToken);
       setVerifySuccess('Connected with Access Token successfully');
       setShowManualToken(false);
       setManualTokenInput('');
       if (config.spreadsheetId) {
-        handleVerifySpreadsheet(config.spreadsheetId, false, manualTokenInput.trim());
+        handleVerifySpreadsheet(config.spreadsheetId, false, cleanToken);
+      } else if (parseSpreadsheetId(sheetInput)) {
+        handleVerifySpreadsheet(sheetInput, true, cleanToken);
       }
     } catch (err: any) {
+      setLoginErrorCode(err?.code || null);
       setLoginError(`Invalid Access Token: ${err.message || 'Verification failed'}`);
     } finally {
       setIsApplyingToken(false);
@@ -270,15 +317,81 @@ export const GoogleSheetsSettings: React.FC<GoogleSheetsSettingsProps> = ({
       ...config,
       worksheets: {
         ...config.worksheets,
-        [category]: tabName.trim(),
+        [category]: tabName,
       },
     };
     setConfig(updated);
     saveSheetsConfig(updated);
   };
 
-  // Trigger Instant Bulk Push
-  const handlePushAll = async () => {
+  // Handle Sync Layout Mode Change
+  const handleLayoutChange = (syncLayout: SpreadsheetSyncLayout) => {
+    const updated: GoogleSheetsConfig = {
+      ...config,
+      syncLayout,
+    };
+    setConfig(updated);
+    saveSheetsConfig(updated);
+  };
+
+  const handleSummarySheetChange = (summarySheetName: string) => {
+    const updated: GoogleSheetsConfig = {
+      ...config,
+      summarySheetName,
+    };
+    setConfig(updated);
+    saveSheetsConfig(updated);
+  };
+
+  const handleToggleIncludeEmpty = () => {
+    const updated: GoogleSheetsConfig = {
+      ...config,
+      includeEmptyMeters: !config.includeEmptyMeters,
+    };
+    setConfig(updated);
+    saveSheetsConfig(updated);
+  };
+
+  const handleMeterTabChange = (meterId: string, tabTitle: string) => {
+    const updated: GoogleSheetsConfig = {
+      ...config,
+      meterWorksheets: {
+        ...DEFAULT_METER_TAB_TITLES,
+        ...(config.meterWorksheets || {}),
+        [meterId]: tabTitle,
+      },
+    };
+    setConfig(updated);
+    saveSheetsConfig(updated);
+  };
+
+  const handleResetDefaultMeterTabs = () => {
+    const updated: GoogleSheetsConfig = {
+      ...config,
+      summarySheetName: DEFAULT_SUMMARY_SHEET_NAME,
+      meterWorksheets: { ...DEFAULT_METER_TAB_TITLES },
+    };
+    setConfig(updated);
+    saveSheetsConfig(updated);
+  };
+
+  const activeLayout: SpreadsheetSyncLayout = config.syncLayout || 'per_meter_tabs';
+
+  const activeMeterGroups = useMemo(
+    () =>
+      buildMeterTableGroups(
+        weeklyWater,
+        dailyWater,
+        postpaidPower,
+        prepaidTokens,
+        config,
+        Boolean(config.includeEmptyMeters)
+      ),
+    [weeklyWater, dailyWater, postpaidPower, prepaidTokens, config]
+  );
+
+  // Validate and open explicit push confirmation dialog
+  const handleRequestPushAll = () => {
     setPushError(null);
     setPushSuccess(null);
 
@@ -302,6 +415,17 @@ export const GoogleSheetsSettings: React.FC<GoogleSheetsSettingsProps> = ({
       return;
     }
 
+    setShowPushConfirm(true);
+  };
+
+  // Trigger Instant Bulk Push after explicit confirmation
+  const handleConfirmPushAll = async () => {
+    setShowPushConfirm(false);
+    setPushError(null);
+    setPushSuccess(null);
+
+    if (!accessToken || !config.spreadsheetId) return;
+
     setIsSyncingAll(true);
     setSyncResult(null);
     try {
@@ -320,10 +444,11 @@ export const GoogleSheetsSettings: React.FC<GoogleSheetsSettingsProps> = ({
         total: result.totalSynced,
         inserted: result.inserted,
         updated: result.updated,
+        tablesSynced: result.tablesSynced,
         durationSeconds: result.durationSeconds,
       });
       setPushSuccess(
-        `⚡ Blazing Fast Push: Sent all ${result.totalSynced} records to "${config.spreadsheetTitle || 'Spreadsheet'}" in ${result.durationSeconds}s! (${result.inserted} newly appended rows, ${result.updated} updated in-place)`
+        `Synced ${result.totalSynced} readings across ${result.tablesSynced} dedicated meter table(s) in "${config.spreadsheetTitle || 'Spreadsheet'}" (${result.durationSeconds}s).`
       );
       refreshLogsAndQueue();
       setConfig(getSheetsConfig());
@@ -340,9 +465,17 @@ export const GoogleSheetsSettings: React.FC<GoogleSheetsSettingsProps> = ({
     dailyWater.length +
     postpaidPower.length +
     prepaidTokens.length;
-  const isGoogleOriginMismatch = /origin[_ -]mismatch|unauthorized.?domain/i.test(
-    loginError || ''
-  );
+  const isFirebaseUnauthorizedDomain =
+    loginErrorCode === 'auth/unauthorized-domain' ||
+    /unauthorized[-_ ]?domain|not authorized in firebase/i.test(loginError || '');
+  const isGoogleOriginMismatch =
+    loginErrorCode === 'gis/origin-mismatch' ||
+    /origin[_ -]mismatch/i.test(loginError || '');
+  const isInsufficientScopes =
+    loginErrorCode === 'auth/insufficient-scopes' ||
+    /insufficient.*scope/i.test(loginError || '');
+  const isVerifyInsufficientScopes = /insufficient.*scope/i.test(verifyError || '');
+  const isPushInsufficientScopes = /insufficient.*scope/i.test(pushError || '');
 
   return (
     <div className="space-y-6 max-w-5xl mx-auto pb-12">
@@ -367,17 +500,18 @@ export const GoogleSheetsSettings: React.FC<GoogleSheetsSettingsProps> = ({
           </div>
         </div>
 
-        {/* Global Connection Status Pill & Dedicated Window Button */}
+        {/* Global Connection Status Pill & Dedicated Window Link */}
         <div className="flex flex-wrap items-center gap-2.5">
-          <button
-            type="button"
-            onClick={() => window.open(window.location.href, '_blank')}
+          <a
+            href={typeof window !== 'undefined' ? window.location.href : '#'}
+            target="_blank"
+            rel="noopener noreferrer"
             className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-slate-100 hover:bg-slate-200 dark:bg-slate-800 dark:hover:bg-slate-700 text-slate-700 dark:text-slate-200 text-xs font-semibold border border-slate-200 dark:border-slate-700 transition-colors"
-            title="Open in a full browser tab to completely avoid iframe cookie and popup blocking"
+            title="Open in a full browser tab to avoid iframe cookie and popup blocking"
           >
             <ExternalLink className="w-3.5 h-3.5 text-emerald-600 dark:text-emerald-400" />
             <span>Open in Full Browser Tab</span>
-          </button>
+          </a>
 
           {currentUser && config.spreadsheetId ? (
             <div className="flex items-center gap-2 px-3.5 py-1.5 rounded-full bg-emerald-50 dark:bg-emerald-950/80 border border-emerald-200 dark:border-emerald-800 text-emerald-700 dark:text-emerald-300 text-xs font-bold">
@@ -455,14 +589,26 @@ export const GoogleSheetsSettings: React.FC<GoogleSheetsSettingsProps> = ({
                       </div>
                     </div>
                   </div>
-                  <button
-                    onClick={handleDisconnect}
-                    className="px-2.5 py-1.5 text-xs font-semibold text-red-600 dark:text-red-400 hover:bg-red-50 dark:hover:bg-red-950/60 rounded-lg border border-red-200 dark:border-red-900/60 transition-colors flex items-center gap-1 shrink-0"
-                    title="Disconnect Google Account"
-                  >
-                    <Unlink className="w-3.5 h-3.5" />
-                    <span>Disconnect</span>
-                  </button>
+                  <div className="flex items-center gap-1.5 shrink-0">
+                    <button
+                      type="button"
+                      onClick={handleLogin}
+                      disabled={isLoggingIn}
+                      className="px-2.5 py-1.5 text-xs font-semibold text-emerald-700 dark:text-emerald-300 hover:bg-emerald-50 dark:hover:bg-emerald-950/60 rounded-lg border border-emerald-200 dark:border-emerald-800 transition-colors flex items-center gap-1 disabled:opacity-50"
+                      title="Re-authorize Google Account & Sheets Permissions"
+                    >
+                      <RefreshCw className={`w-3.5 h-3.5 ${isLoggingIn ? 'animate-spin' : ''}`} />
+                      <span>Re-authorize</span>
+                    </button>
+                    <button
+                      onClick={handleDisconnect}
+                      className="px-2.5 py-1.5 text-xs font-semibold text-red-600 dark:text-red-400 hover:bg-red-50 dark:hover:bg-red-950/60 rounded-lg border border-red-200 dark:border-red-900/60 transition-colors flex items-center gap-1 shrink-0"
+                      title="Disconnect Google Account"
+                    >
+                      <Unlink className="w-3.5 h-3.5" />
+                      <span>Disconnect</span>
+                    </button>
+                  </div>
                 </div>
 
                 <div className="text-[11px] text-emerald-700 dark:text-emerald-300/90 flex items-center gap-1.5 pt-2 border-t border-emerald-200/60 dark:border-emerald-900/40">
@@ -479,47 +625,16 @@ export const GoogleSheetsSettings: React.FC<GoogleSheetsSettingsProps> = ({
                   label="Connect Google Account"
                 />
 
-                {loginError && (
-                  <div className="p-3 rounded-lg bg-amber-50 dark:bg-amber-950/70 border border-amber-200 dark:border-amber-800 text-amber-800 dark:text-amber-200 text-xs space-y-2.5">
-                    <div className="flex items-start gap-1.5 font-medium">
-                      <AlertCircle className="w-4 h-4 shrink-0 text-amber-600 mt-0.5" />
-                      <div>
-                        <div className="font-bold">
-                          {isGoogleOriginMismatch
-                            ? 'Google OAuth origin is not authorized'
-                            : 'Sign-in could not be completed'}
-                        </div>
-                        <div className="text-[11px] text-amber-700 dark:text-amber-300 mt-0.5 leading-relaxed">
-                          {isGoogleOriginMismatch
-                            ? 'This is a Google Cloud OAuth client configuration issue, not a popup setting. In Google Cloud Console, open APIs & Services → Credentials, edit the Web application OAuth client used by this app, and add this exact origin to Authorized JavaScript origins:'
-                            : "Your browser's popup blocker or iframe cookie settings may have closed the sign-in window. To resolve this:"}
-                        </div>
-                        {isGoogleOriginMismatch && (
-                          <code className="mt-2 block break-all rounded bg-amber-100 dark:bg-amber-900/50 px-2 py-1.5 font-mono text-[11px] text-amber-950 dark:text-amber-100">
-                            {window.location.origin}
-                          </code>
-                        )}
-                      </div>
-                    </div>
-
-                    {!isGoogleOriginMismatch && (
-                      <div className="pt-1 flex flex-col gap-2">
-                        <button
-                          type="button"
-                          onClick={() => window.open(window.location.href, '_blank')}
-                          className="w-full inline-flex items-center justify-center gap-1.5 px-3 py-2 text-xs font-bold text-white bg-emerald-600 hover:bg-emerald-700 rounded-lg shadow-xs transition-colors"
-                        >
-                          <ExternalLink className="w-3.5 h-3.5" />
-                          <span>Open App in Full Browser Tab to Sign In</span>
-                        </button>
-
-                        <div className="text-[11px] text-slate-500 text-center">
-                          — or allow popups in your browser address bar —
-                        </div>
-                      </div>
-                    )}
-                  </div>
-                )}
+                <button
+                  type="button"
+                  onClick={handleGISLogin}
+                  disabled={isLoggingIn}
+                  className="w-full inline-flex items-center justify-center gap-2 px-3 py-2 rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50 hover:bg-slate-100 dark:bg-slate-800/70 dark:hover:bg-slate-800 text-slate-700 dark:text-slate-300 text-xs font-semibold transition-colors disabled:opacity-60"
+                  title="Use Google Identity Services directly if Chrome third-party cookie settings block the Firebase popup"
+                >
+                  <ShieldCheck className="w-3.5 h-3.5 text-emerald-600 dark:text-emerald-400" />
+                  <span>Direct Chrome Google Sign-In (GIS Fallback)</span>
+                </button>
 
                 {/* Collapsible Manual Token Input */}
                 <div className="pt-1">
@@ -561,6 +676,75 @@ export const GoogleSheetsSettings: React.FC<GoogleSheetsSettingsProps> = ({
                     </div>
                   )}
                 </div>
+              </div>
+            )}
+
+            {loginError && (
+              <div className="mt-3 p-3 rounded-lg bg-amber-50 dark:bg-amber-950/70 border border-amber-200 dark:border-amber-800 text-amber-800 dark:text-amber-200 text-xs space-y-2.5">
+                <div className="flex items-start gap-1.5 font-medium">
+                  <AlertCircle className="w-4 h-4 shrink-0 text-amber-600 mt-0.5" />
+                  <div className="min-w-0 flex-1">
+                    <div className="font-bold">
+                      {isInsufficientScopes
+                        ? 'Google Sheets permission was not granted'
+                        : isGoogleOriginMismatch
+                        ? 'Google OAuth origin is not authorized'
+                        : isFirebaseUnauthorizedDomain
+                        ? 'Domain is not authorized in Firebase Authentication'
+                        : 'Sign-in could not be completed'}
+                    </div>
+                    <div className="text-[11px] text-amber-800 dark:text-amber-200 mt-1 leading-relaxed break-words">
+                      {loginError}
+                    </div>
+                    {(isGoogleOriginMismatch || isFirebaseUnauthorizedDomain) && (
+                      <code className="mt-2 block break-all rounded bg-amber-100 dark:bg-amber-900/50 px-2 py-1.5 font-mono text-[11px] text-amber-950 dark:text-amber-100">
+                        {isFirebaseUnauthorizedDomain
+                          ? window.location.hostname
+                          : window.location.origin}
+                      </code>
+                    )}
+                  </div>
+                </div>
+
+                {!isGoogleOriginMismatch && (
+                  <div className="pt-1 flex flex-col gap-2">
+                    {isInsufficientScopes && (
+                      <button
+                        type="button"
+                        onClick={handleLogin}
+                        disabled={isLoggingIn}
+                        className="w-full inline-flex items-center justify-center gap-1.5 px-3 py-2 text-xs font-bold text-white bg-emerald-600 hover:bg-emerald-700 rounded-lg shadow-xs transition-colors disabled:opacity-60"
+                      >
+                        <RefreshCw className={`w-3.5 h-3.5 ${isLoggingIn ? 'animate-spin' : ''}`} />
+                        <span>Grant Google Sheets Permission</span>
+                      </button>
+                    )}
+
+                    <button
+                      type="button"
+                      onClick={handleGISLogin}
+                      disabled={isLoggingIn}
+                      className={`w-full inline-flex items-center justify-center gap-1.5 px-3 py-2 text-xs font-bold rounded-lg transition-colors disabled:opacity-60 ${
+                        isInsufficientScopes
+                          ? 'text-emerald-800 dark:text-emerald-200 bg-emerald-50 hover:bg-emerald-100 dark:bg-emerald-950/60 dark:hover:bg-emerald-900 border border-emerald-300 dark:border-emerald-700'
+                          : 'text-white bg-emerald-600 hover:bg-emerald-700 shadow-xs'
+                      }`}
+                    >
+                      <ShieldCheck className="w-3.5 h-3.5" />
+                      <span>Try Direct Chrome Google Sign-In (GIS)</span>
+                    </button>
+
+                    <a
+                      href={typeof window !== 'undefined' ? window.location.href : '#'}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      className="w-full inline-flex items-center justify-center gap-1.5 px-3 py-1.5 text-xs font-semibold text-amber-900 dark:text-amber-100 bg-amber-100/80 hover:bg-amber-200/80 dark:bg-amber-900/50 dark:hover:bg-amber-900 rounded-lg border border-amber-300 dark:border-amber-700 transition-colors"
+                    >
+                      <ExternalLink className="w-3.5 h-3.5" />
+                      <span>Open App in Full Browser Tab to Sign In</span>
+                    </a>
+                  </div>
+                )}
               </div>
             )}
           </div>
@@ -695,9 +879,40 @@ export const GoogleSheetsSettings: React.FC<GoogleSheetsSettingsProps> = ({
                 )}
 
                 {verifyError && (
-                  <div className="p-2.5 rounded bg-red-50 dark:bg-red-950/60 border border-red-200 dark:border-red-800 text-red-700 dark:text-red-300 text-xs flex items-center gap-1.5">
-                    <AlertCircle className="w-4 h-4 shrink-0" />
-                    <span>{verifyError}</span>
+                  <div className="p-3 rounded-lg bg-red-50 dark:bg-red-950/60 border border-red-200 dark:border-red-800 text-red-700 dark:text-red-300 text-xs space-y-2">
+                    <div className="flex items-start gap-1.5">
+                      <AlertCircle className="w-4 h-4 shrink-0 mt-0.5" />
+                      <div className="space-y-1">
+                        <div className="font-semibold">{verifyError}</div>
+                        {isVerifyInsufficientScopes && (
+                          <div className="text-[11px] text-red-700/90 dark:text-red-200/90 leading-relaxed">
+                            Your current Google sign-in token does not include Google Sheets access. Re-authorize below and make sure to check the Google Sheets permission box on Google&apos;s consent screen.
+                          </div>
+                        )}
+                      </div>
+                    </div>
+                    {isVerifyInsufficientScopes && (
+                      <div className="flex flex-wrap gap-2 pt-0.5">
+                        <button
+                          type="button"
+                          onClick={handleLogin}
+                          disabled={isLoggingIn}
+                          className="px-3 py-1.5 text-xs font-bold text-white bg-emerald-600 hover:bg-emerald-700 rounded-lg transition-colors inline-flex items-center gap-1.5 disabled:opacity-60"
+                        >
+                          <RefreshCw className={`w-3.5 h-3.5 ${isLoggingIn ? 'animate-spin' : ''}`} />
+                          <span>Grant Google Sheets Permission</span>
+                        </button>
+                        <button
+                          type="button"
+                          onClick={handleGISLogin}
+                          disabled={isLoggingIn}
+                          className="px-3 py-1.5 text-xs font-semibold text-emerald-800 dark:text-emerald-200 bg-white dark:bg-slate-900 hover:bg-emerald-50 dark:hover:bg-slate-800 rounded-lg border border-emerald-300 dark:border-emerald-700 transition-colors inline-flex items-center gap-1.5 disabled:opacity-60"
+                        >
+                          <ShieldCheck className="w-3.5 h-3.5" />
+                          <span>Try Direct Google Sign-In (GIS)</span>
+                        </button>
+                      </div>
+                    )}
                   </div>
                 )}
               </div>
@@ -715,25 +930,25 @@ export const GoogleSheetsSettings: React.FC<GoogleSheetsSettingsProps> = ({
         </div>
       </div>
 
-      {/* Step 3: Worksheets (Tabs) Configuration & Automation Switches */}
+      {/* Step 3: Per-Meter Table Architecture & Automation Switches */}
       <div className="bg-white dark:bg-slate-900 rounded-xl p-6 border border-slate-200 dark:border-slate-800 shadow-xs space-y-6">
         <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 pb-4 border-b border-slate-200 dark:border-slate-800">
           <div>
             <div className="flex items-center gap-2">
-              <div className="w-6 h-6 rounded-full bg-slate-100 dark:bg-slate-800 flex items-center justify-center font-bold text-xs text-slate-700 dark:text-slate-300">
+              <div className="w-6 h-6 rounded-full bg-emerald-100 dark:bg-emerald-950/80 text-emerald-700 dark:text-emerald-300 flex items-center justify-center font-bold text-xs">
                 3
               </div>
               <h3 className="text-sm font-bold text-slate-900 dark:text-slate-100">
-                Worksheet (Tab) Mapping & Automation Controls
+                Spreadsheet Table Organization &amp; Sync Controls
               </h3>
             </div>
             <p className="text-xs text-slate-500 dark:text-slate-400 mt-1">
-              Select or specify the destination tab name for each utility record type. Tabs that don't exist yet will be automatically created with full headers.
+              Choose how meter readings are structured in your Google Spreadsheet. By default, every meter gets its own dedicated worksheet table with live formula totals and frozen headers.
             </p>
           </div>
 
           {/* Auto-Sync Toggle */}
-          <div className="flex items-center gap-3 bg-slate-50 dark:bg-slate-800/80 px-4 py-2.5 rounded-xl border border-slate-200 dark:border-slate-700">
+          <div className="flex items-center gap-3 bg-slate-50 dark:bg-slate-800/80 px-4 py-2.5 rounded-xl border border-slate-200 dark:border-slate-700 shrink-0">
             <button
               onClick={handleToggleAutoSync}
               className="flex items-center gap-2.5 cursor-pointer text-left"
@@ -749,7 +964,7 @@ export const GoogleSheetsSettings: React.FC<GoogleSheetsSettingsProps> = ({
                 </div>
                 <div className="text-[10px] text-slate-500">
                   {config.autoSyncEnabled
-                    ? 'Sync immediately on create/edit'
+                    ? 'Routes each reading to its meter table'
                     : 'Disabled (Manual push only)'}
                 </div>
               </div>
@@ -757,132 +972,352 @@ export const GoogleSheetsSettings: React.FC<GoogleSheetsSettingsProps> = ({
           </div>
         </div>
 
-        {/* 4 Category Tab Inputs */}
-        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
-          {/* Weekly Water */}
-          <div className="p-3.5 rounded-lg bg-slate-50 dark:bg-slate-800/50 border border-slate-200 dark:border-slate-700/60 space-y-2">
-            <div className="flex items-center justify-between">
-              <span className="text-xs font-bold text-blue-900 dark:text-blue-300">
-                Weekly Water
-              </span>
-              <span className="text-[10px] px-1.5 py-0.5 rounded font-mono bg-blue-100 dark:bg-blue-900 text-blue-800 dark:text-blue-200 font-semibold">
-                {weeklyWater.length} rows
-              </span>
-            </div>
-            <div className="text-[11px] text-slate-500">Target Sheet Tab:</div>
-            <input
-              type="text"
-              value={config.worksheets.water_weekly}
-              onChange={(e) => handleWorksheetChange('water_weekly', e.target.value)}
-              list="tab-suggestions"
-              className="w-full px-2.5 py-1.5 text-xs font-semibold bg-white dark:bg-slate-900 border border-slate-300 dark:border-slate-700 rounded text-slate-800 dark:text-slate-200"
-            />
-            <div className="text-[10px] text-slate-400">
-              Columns: Record ID, Dates, Readings, Consumption, Est Cost, Rollover
-            </div>
+        {/* Spreadsheet Layout Mode Selector */}
+        <div className="space-y-2.5">
+          <div className="text-xs font-bold text-slate-700 dark:text-slate-300 flex items-center gap-1.5">
+            <LayoutGrid className="w-4 h-4 text-emerald-600 dark:text-emerald-400" />
+            <span>Spreadsheet Table Layout Mode</span>
           </div>
 
-          {/* Special Daily Water */}
-          <div className="p-3.5 rounded-lg bg-slate-50 dark:bg-slate-800/50 border border-slate-200 dark:border-slate-700/60 space-y-2">
-            <div className="flex items-center justify-between">
-              <span className="text-xs font-bold text-teal-900 dark:text-teal-300">
-                Daily Water (TTA/WRA)
-              </span>
-              <span className="text-[10px] px-1.5 py-0.5 rounded font-mono bg-teal-100 dark:bg-teal-900 text-teal-800 dark:text-teal-200 font-semibold">
-                {dailyWater.length} rows
-              </span>
-            </div>
-            <div className="text-[11px] text-slate-500">Target Sheet Tab:</div>
-            <input
-              type="text"
-              value={config.worksheets.water_daily_special}
-              onChange={(e) =>
-                handleWorksheetChange('water_daily_special', e.target.value)
-              }
-              list="tab-suggestions"
-              className="w-full px-2.5 py-1.5 text-xs font-semibold bg-white dark:bg-slate-900 border border-slate-300 dark:border-slate-700 rounded text-slate-800 dark:text-slate-200"
-            />
-            <div className="text-[10px] text-slate-400">
-              Columns: Record ID, Dates, Times, Day/Night Consumption, 24h Total
-            </div>
-          </div>
+          <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
+            <button
+              type="button"
+              onClick={() => handleLayoutChange('per_meter_tabs')}
+              className={`p-3.5 rounded-xl border text-left transition-all ${
+                activeLayout === 'per_meter_tabs'
+                  ? 'border-emerald-500 bg-emerald-50/70 dark:bg-emerald-950/40 ring-2 ring-emerald-500/20'
+                  : 'border-slate-200 dark:border-slate-700 bg-slate-50/60 dark:bg-slate-800/40 hover:border-slate-300'
+              }`}
+            >
+              <div className="flex items-center justify-between gap-2">
+                <span className="text-xs font-bold text-slate-900 dark:text-slate-100 flex items-center gap-1.5">
+                  <Table2 className="w-4 h-4 text-emerald-600 dark:text-emerald-400" />
+                  <span>Own Tab &amp; Table Per Meter</span>
+                </span>
+                <span className="text-[10px] font-bold px-1.5 py-0.5 rounded bg-emerald-100 dark:bg-emerald-900/70 text-emerald-800 dark:text-emerald-300">
+                  Recommended
+                </span>
+              </div>
+              <p className="text-[11px] text-slate-600 dark:text-slate-400 mt-1.5 leading-relaxed">
+                Creates an Overview Summary tab plus a separate worksheet &amp; formatted table for every meter (in-place updates by Record ID).
+              </p>
+            </button>
 
-          {/* Postpaid Power */}
-          <div className="p-3.5 rounded-lg bg-slate-50 dark:bg-slate-800/50 border border-slate-200 dark:border-slate-700/60 space-y-2">
-            <div className="flex items-center justify-between">
-              <span className="text-xs font-bold text-purple-900 dark:text-purple-300">
-                Postpaid Electricity
-              </span>
-              <span className="text-[10px] px-1.5 py-0.5 rounded font-mono bg-purple-100 dark:bg-purple-900 text-purple-800 dark:text-purple-200 font-semibold">
-                {postpaidPower.length} rows
-              </span>
-            </div>
-            <div className="text-[11px] text-slate-500">Target Sheet Tab:</div>
-            <input
-              type="text"
-              value={config.worksheets.electricity_postpaid}
-              onChange={(e) =>
-                handleWorksheetChange('electricity_postpaid', e.target.value)
-              }
-              list="tab-suggestions"
-              className="w-full px-2.5 py-1.5 text-xs font-semibold bg-white dark:bg-slate-900 border border-slate-300 dark:border-slate-700 rounded text-slate-800 dark:text-slate-200"
-            />
-            <div className="text-[10px] text-slate-400">
-              Columns: Record ID, Dates, Meter No, kWh Consumption, Tariff, Bills
-            </div>
-          </div>
+            <button
+              type="button"
+              onClick={() => handleLayoutChange('category_stacked_tables')}
+              className={`p-3.5 rounded-xl border text-left transition-all ${
+                activeLayout === 'category_stacked_tables'
+                  ? 'border-emerald-500 bg-emerald-50/70 dark:bg-emerald-950/40 ring-2 ring-emerald-500/20'
+                  : 'border-slate-200 dark:border-slate-700 bg-slate-50/60 dark:bg-slate-800/40 hover:border-slate-300'
+              }`}
+            >
+              <div className="flex items-center justify-between gap-2">
+                <span className="text-xs font-bold text-slate-900 dark:text-slate-100 flex items-center gap-1.5">
+                  <Layers className="w-4 h-4 text-blue-600 dark:text-blue-400" />
+                  <span>Category Tabs (Stacked Tables)</span>
+                </span>
+              </div>
+              <p className="text-[11px] text-slate-600 dark:text-slate-400 mt-1.5 leading-relaxed">
+                Keeps 4 utility category tabs, stacking each meter inside its own titled table block with per-meter totals.
+              </p>
+            </button>
 
-          {/* Prepaid Tokens */}
-          <div className="p-3.5 rounded-lg bg-slate-50 dark:bg-slate-800/50 border border-slate-200 dark:border-slate-700/60 space-y-2">
-            <div className="flex items-center justify-between">
-              <span className="text-xs font-bold text-amber-900 dark:text-amber-300">
-                Prepaid Tokens
-              </span>
-              <span className="text-[10px] px-1.5 py-0.5 rounded font-mono bg-amber-100 dark:bg-amber-900 text-amber-800 dark:text-amber-200 font-semibold">
-                {prepaidTokens.length} rows
-              </span>
-            </div>
-            <div className="text-[11px] text-slate-500">Target Sheet Tab:</div>
-            <input
-              type="text"
-              value={config.worksheets.electricity_prepaid}
-              onChange={(e) =>
-                handleWorksheetChange('electricity_prepaid', e.target.value)
-              }
-              list="tab-suggestions"
-              className="w-full px-2.5 py-1.5 text-xs font-semibold bg-white dark:bg-slate-900 border border-slate-300 dark:border-slate-700 rounded text-slate-800 dark:text-slate-200"
-            />
-            <div className="text-[10px] text-slate-400">
-              Columns: Record ID, Token No, Units, Gross KSh, Net Amount, Effective Rate
-            </div>
+            <button
+              type="button"
+              onClick={() => handleLayoutChange('category_tabs')}
+              className={`p-3.5 rounded-xl border text-left transition-all ${
+                activeLayout === 'category_tabs'
+                  ? 'border-emerald-500 bg-emerald-50/70 dark:bg-emerald-950/40 ring-2 ring-emerald-500/20'
+                  : 'border-slate-200 dark:border-slate-700 bg-slate-50/60 dark:bg-slate-800/40 hover:border-slate-300'
+              }`}
+            >
+              <div className="flex items-center justify-between gap-2">
+                <span className="text-xs font-bold text-slate-900 dark:text-slate-100 flex items-center gap-1.5">
+                  <FileSpreadsheet className="w-4 h-4 text-slate-500" />
+                  <span>Category Tabs (Combined)</span>
+                </span>
+              </div>
+              <p className="text-[11px] text-slate-600 dark:text-slate-400 mt-1.5 leading-relaxed">
+                Combines all meters of the same utility category into 4 shared ledger worksheets.
+              </p>
+            </button>
           </div>
-
-          <datalist id="tab-suggestions">
-            {availableTabs.map((tab) => (
-              <option key={tab} value={tab} />
-            ))}
-          </datalist>
         </div>
 
-        {/* Manual Full Push Controls (Ultra-Fast Concurrent Batch Execution) */}
+        {/* Per-Meter Tables Preview & Custom Tab Names (for per_meter_tabs / stacked mode) */}
+        {activeLayout !== 'category_tabs' && (
+          <div className="rounded-xl border border-slate-200 dark:border-slate-700/80 bg-slate-50/60 dark:bg-slate-800/30 p-4 space-y-4">
+            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+              <div>
+                <div className="text-xs font-bold text-slate-900 dark:text-slate-100 flex items-center gap-2">
+                  <span>
+                    {activeLayout === 'per_meter_tabs'
+                      ? `Per-Meter Tables & Target Tabs (${activeMeterGroups.length} meter tables + 1 Summary tab)`
+                      : `Meters Included in Stacked Tables (${activeMeterGroups.length} meter tables)`}
+                  </span>
+                </div>
+                <p className="text-[11px] text-slate-500 dark:text-slate-400 mt-0.5">
+                  Each table contains only that meter&apos;s chronological readings, live total formulas, and frozen headers.
+                </p>
+              </div>
+
+              <div className="flex flex-wrap items-center gap-2">
+                <label className="inline-flex items-center gap-1.5 text-[11px] font-medium text-slate-700 dark:text-slate-300 bg-white dark:bg-slate-900 px-2.5 py-1.5 rounded-lg border border-slate-200 dark:border-slate-700 cursor-pointer">
+                  <input
+                    type="checkbox"
+                    checked={Boolean(config.includeEmptyMeters)}
+                    onChange={handleToggleIncludeEmpty}
+                    className="rounded border-slate-300 text-emerald-600 focus:ring-emerald-500"
+                  />
+                  <span>Include meters with 0 readings</span>
+                </label>
+
+                {activeLayout === 'per_meter_tabs' && (
+                  <button
+                    type="button"
+                    onClick={handleResetDefaultMeterTabs}
+                    className="inline-flex items-center gap-1 px-2.5 py-1.5 text-[11px] font-semibold text-slate-600 dark:text-slate-300 bg-white dark:bg-slate-900 hover:bg-slate-100 dark:hover:bg-slate-800 rounded-lg border border-slate-200 dark:border-slate-700 transition-colors"
+                    title="Restore default Google Sheet tab names"
+                  >
+                    <RotateCcw className="w-3 h-3" />
+                    <span>Reset Tab Names</span>
+                  </button>
+                )}
+
+                <button
+                  type="button"
+                  onClick={() => setShowMeterTabEditor(!showMeterTabEditor)}
+                  className="inline-flex items-center gap-1 px-2.5 py-1.5 text-[11px] font-semibold text-emerald-700 dark:text-emerald-300 bg-emerald-50 dark:bg-emerald-950/60 hover:bg-emerald-100 rounded-lg border border-emerald-200 dark:border-emerald-800 transition-colors"
+                >
+                  {showMeterTabEditor ? (
+                    <>
+                      <ChevronUp className="w-3.5 h-3.5" />
+                      <span>Hide Tables</span>
+                    </>
+                  ) : (
+                    <>
+                      <ChevronDown className="w-3.5 h-3.5" />
+                      <span>Show Tables ({activeMeterGroups.length})</span>
+                    </>
+                  )}
+                </button>
+              </div>
+            </div>
+
+            {showMeterTabEditor && (
+              <div className="space-y-3">
+                {/* Summary Tab Name Input */}
+                <div className="flex flex-col sm:flex-row sm:items-center gap-2 p-2.5 rounded-lg bg-emerald-50/70 dark:bg-emerald-950/30 border border-emerald-200 dark:border-emerald-800/70">
+                  <div className="text-[11px] font-bold text-emerald-900 dark:text-emerald-200 sm:w-56 shrink-0">
+                    Master Directory Tab Name:
+                  </div>
+                  <input
+                    type="text"
+                    value={config.summarySheetName ?? DEFAULT_SUMMARY_SHEET_NAME}
+                    onChange={(e) => handleSummarySheetChange(e.target.value)}
+                    list="tab-suggestions"
+                    className="flex-1 px-2.5 py-1 text-xs font-semibold bg-white dark:bg-slate-900 border border-emerald-300 dark:border-emerald-700 rounded text-slate-800 dark:text-slate-200"
+                  />
+                  <span className="text-[10px] text-emerald-700 dark:text-emerald-300 font-medium shrink-0">
+                    Lists all {activeMeterGroups.length} meter totals &amp; links
+                  </span>
+                </div>
+
+                {/* Per-Meter Cards */}
+                <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-2.5">
+                  {activeMeterGroups.map((group) => {
+                    const badgeStyle =
+                      group.category === 'water_weekly'
+                        ? 'bg-blue-100 text-blue-800 dark:bg-blue-900/60 dark:text-blue-200'
+                        : group.category === 'water_daily_special'
+                        ? 'bg-teal-100 text-teal-800 dark:bg-teal-900/60 dark:text-teal-200'
+                        : group.category === 'electricity_postpaid'
+                        ? 'bg-purple-100 text-purple-800 dark:bg-purple-900/60 dark:text-purple-200'
+                        : 'bg-amber-100 text-amber-800 dark:bg-amber-900/60 dark:text-amber-200';
+
+                    return (
+                      <div
+                        key={group.meter.id}
+                        className="p-3 rounded-lg bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 space-y-1.5"
+                      >
+                        <div className="flex items-start justify-between gap-2">
+                          <div className="min-w-0">
+                            <div
+                              className="text-xs font-bold text-slate-900 dark:text-slate-100 truncate"
+                              title={group.meter.name}
+                            >
+                              {group.meter.name}
+                            </div>
+                            <div className="text-[10px] text-slate-500 font-mono truncate">
+                              {group.meter.meterNumber
+                                ? `No: ${group.meter.meterNumber}`
+                                : group.meter.id}{' '}
+                              · {group.totalConsumption.toLocaleString()} {group.meter.unit}
+                            </div>
+                          </div>
+                          <span
+                            className={`text-[10px] px-1.5 py-0.5 rounded font-mono font-semibold shrink-0 ${badgeStyle}`}
+                          >
+                            {group.records.length} rows
+                          </span>
+                        </div>
+
+                        {activeLayout === 'per_meter_tabs' ? (
+                          <div>
+                            <label className="block text-[10px] text-slate-400 mb-0.5">
+                              Dedicated Sheet Tab:
+                            </label>
+                            <input
+                              type="text"
+                              value={
+                                config.meterWorksheets?.[group.meter.id] ??
+                                group.tabTitle
+                              }
+                              onChange={(e) =>
+                                handleMeterTabChange(group.meter.id, e.target.value)
+                              }
+                              list="tab-suggestions"
+                              className="w-full px-2 py-1 text-[11px] font-semibold bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded text-slate-800 dark:text-slate-200"
+                            />
+                          </div>
+                        ) : (
+                          <div className="text-[10px] text-slate-500 pt-0.5">
+                            Table inside:{' '}
+                            <span className="font-semibold text-slate-700 dark:text-slate-300">
+                              {config.worksheets[group.category]}
+                            </span>
+                          </div>
+                        )}
+                      </div>
+                    );
+                  })}
+                </div>
+              </div>
+            )}
+          </div>
+        )}
+
+        {/* 4 Category Tab Inputs (used in Stacked & Combined Category modes) */}
+        {activeLayout !== 'per_meter_tabs' && (
+          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
+            {/* Weekly Water */}
+            <div className="p-3.5 rounded-lg bg-slate-50 dark:bg-slate-800/50 border border-slate-200 dark:border-slate-700/60 space-y-2">
+              <div className="flex items-center justify-between">
+                <span className="text-xs font-bold text-blue-900 dark:text-blue-300">
+                  Weekly Water
+                </span>
+                <span className="text-[10px] px-1.5 py-0.5 rounded font-mono bg-blue-100 dark:bg-blue-900 text-blue-800 dark:text-blue-200 font-semibold">
+                  {weeklyWater.length} rows
+                </span>
+              </div>
+              <div className="text-[11px] text-slate-500">Target Sheet Tab:</div>
+              <input
+                type="text"
+                value={config.worksheets.water_weekly}
+                onChange={(e) => handleWorksheetChange('water_weekly', e.target.value)}
+                list="tab-suggestions"
+                className="w-full px-2.5 py-1.5 text-xs font-semibold bg-white dark:bg-slate-900 border border-slate-300 dark:border-slate-700 rounded text-slate-800 dark:text-slate-200"
+              />
+            </div>
+
+            {/* Special Daily Water */}
+            <div className="p-3.5 rounded-lg bg-slate-50 dark:bg-slate-800/50 border border-slate-200 dark:border-slate-700/60 space-y-2">
+              <div className="flex items-center justify-between">
+                <span className="text-xs font-bold text-teal-900 dark:text-teal-300">
+                  Daily Water (TTA/WRA)
+                </span>
+                <span className="text-[10px] px-1.5 py-0.5 rounded font-mono bg-teal-100 dark:bg-teal-900 text-teal-800 dark:text-teal-200 font-semibold">
+                  {dailyWater.length} rows
+                </span>
+              </div>
+              <div className="text-[11px] text-slate-500">Target Sheet Tab:</div>
+              <input
+                type="text"
+                value={config.worksheets.water_daily_special}
+                onChange={(e) =>
+                  handleWorksheetChange('water_daily_special', e.target.value)
+                }
+                list="tab-suggestions"
+                className="w-full px-2.5 py-1.5 text-xs font-semibold bg-white dark:bg-slate-900 border border-slate-300 dark:border-slate-700 rounded text-slate-800 dark:text-slate-200"
+              />
+            </div>
+
+            {/* Postpaid Power */}
+            <div className="p-3.5 rounded-lg bg-slate-50 dark:bg-slate-800/50 border border-slate-200 dark:border-slate-700/60 space-y-2">
+              <div className="flex items-center justify-between">
+                <span className="text-xs font-bold text-purple-900 dark:text-purple-300">
+                  Postpaid Electricity
+                </span>
+                <span className="text-[10px] px-1.5 py-0.5 rounded font-mono bg-purple-100 dark:bg-purple-900 text-purple-800 dark:text-purple-200 font-semibold">
+                  {postpaidPower.length} rows
+                </span>
+              </div>
+              <div className="text-[11px] text-slate-500">Target Sheet Tab:</div>
+              <input
+                type="text"
+                value={config.worksheets.electricity_postpaid}
+                onChange={(e) =>
+                  handleWorksheetChange('electricity_postpaid', e.target.value)
+                }
+                list="tab-suggestions"
+                className="w-full px-2.5 py-1.5 text-xs font-semibold bg-white dark:bg-slate-900 border border-slate-300 dark:border-slate-700 rounded text-slate-800 dark:text-slate-200"
+              />
+            </div>
+
+            {/* Prepaid Tokens */}
+            <div className="p-3.5 rounded-lg bg-slate-50 dark:bg-slate-800/50 border border-slate-200 dark:border-slate-700/60 space-y-2">
+              <div className="flex items-center justify-between">
+                <span className="text-xs font-bold text-amber-900 dark:text-amber-300">
+                  Prepaid Tokens
+                </span>
+                <span className="text-[10px] px-1.5 py-0.5 rounded font-mono bg-amber-100 dark:bg-amber-900 text-amber-800 dark:text-amber-200 font-semibold">
+                  {prepaidTokens.length} rows
+                </span>
+              </div>
+              <div className="text-[11px] text-slate-500">Target Sheet Tab:</div>
+              <input
+                type="text"
+                value={config.worksheets.electricity_prepaid}
+                onChange={(e) =>
+                  handleWorksheetChange('electricity_prepaid', e.target.value)
+                }
+                list="tab-suggestions"
+                className="w-full px-2.5 py-1.5 text-xs font-semibold bg-white dark:bg-slate-900 border border-slate-300 dark:border-slate-700 rounded text-slate-800 dark:text-slate-200"
+              />
+            </div>
+          </div>
+        )}
+
+        <datalist id="tab-suggestions">
+          {availableTabs.map((tab) => (
+            <option key={tab} value={tab} />
+          ))}
+        </datalist>
+
+        {/* Manual Full Push Controls */}
         <div className="p-5 rounded-xl bg-gradient-to-r from-slate-50 via-emerald-50/20 to-slate-50 dark:from-slate-800/80 dark:via-emerald-950/20 dark:to-slate-800/80 border border-slate-200 dark:border-slate-700/80 space-y-4">
           <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-4">
             <div>
               <div className="text-sm font-bold text-slate-900 dark:text-slate-100 flex items-center gap-2">
                 <Zap className="w-4 h-4 text-emerald-600 fill-emerald-600 dark:text-emerald-400" />
-                <span>Ultra-Fast Full System Push to Google Sheets</span>
+                <span>Push All Meter Tables to Google Sheets</span>
                 <span className="text-[10px] uppercase font-bold tracking-wider px-2 py-0.5 rounded-full bg-emerald-100 dark:bg-emerald-900/60 text-emerald-800 dark:text-emerald-300">
-                  ⚡ &lt;1 Second Execution
+                  Batch Quota-Safe
                 </span>
               </div>
               <p className="text-xs text-slate-500 dark:text-slate-400 mt-1">
-                Concurrently streams all {totalLocalRecords} records across all 4 utility worksheets. Existing records are updated in-place by unique Record ID to guarantee zero duplicates.
+                {activeLayout === 'per_meter_tabs'
+                  ? `Pushes all ${totalLocalRecords} readings into ${activeMeterGroups.length} separate meter tabs + '${config.summarySheetName || DEFAULT_SUMMARY_SHEET_NAME}'. Existing rows are updated in-place by Record ID.`
+                  : activeLayout === 'category_stacked_tables'
+                  ? `Builds ${activeMeterGroups.length} separated meter tables inside your 4 category tabs + '${config.summarySheetName || DEFAULT_SUMMARY_SHEET_NAME}'.`
+                  : `Concurrently streams all ${totalLocalRecords} records across 4 combined category tabs with zero duplicates.`}
               </p>
             </div>
 
             <div className="flex flex-col sm:flex-row items-stretch sm:items-center gap-3 shrink-0">
               <button
-                onClick={handlePushAll}
+                onClick={handleRequestPushAll}
                 disabled={isSyncingAll}
                 className={`px-5 py-2.5 text-xs font-bold text-white rounded-xl shadow-xs transition-all flex items-center justify-center gap-2.5 whitespace-nowrap ${
                   isSyncingAll
@@ -891,7 +1326,7 @@ export const GoogleSheetsSettings: React.FC<GoogleSheetsSettingsProps> = ({
                     ? 'bg-emerald-600 hover:bg-emerald-700 opacity-90'
                     : 'bg-emerald-600 hover:bg-emerald-700 active:scale-[0.98]'
                 }`}
-                title="Send all local records to Google Sheets immediately"
+                title="Review and push all meter tables to Google Sheets"
               >
                 {isSyncingAll ? (
                   <RefreshCw className="w-4 h-4 animate-spin" />
@@ -900,14 +1335,14 @@ export const GoogleSheetsSettings: React.FC<GoogleSheetsSettingsProps> = ({
                 )}
                 <span className="text-sm">
                   {isSyncingAll
-                    ? `Syncing (${syncProgress?.current || 0}/${syncProgress?.total || 4})...`
-                    : `Push All ${totalLocalRecords} Records Now`}
+                    ? `Syncing (${syncProgress?.current || 0}/${syncProgress?.total || 5})...`
+                    : `Push All ${totalLocalRecords} Readings (${activeMeterGroups.length} Tables)`}
                 </span>
               </button>
             </div>
           </div>
 
-          {/* Breakdown summary pills */}
+          {/* Breakdown summary */}
           <div className="flex flex-wrap items-center gap-2 pt-1 border-t border-slate-200/60 dark:border-slate-700/60 text-[11px]">
             <span className="text-slate-500 font-semibold">Records to sync:</span>
             <span className="px-2 py-0.5 rounded bg-blue-50 dark:bg-blue-950/60 text-blue-700 dark:text-blue-300 border border-blue-200 dark:border-blue-800">
@@ -937,6 +1372,110 @@ export const GoogleSheetsSettings: React.FC<GoogleSheetsSettingsProps> = ({
             </div>
           )}
         </div>
+
+        {/* Explicit Confirmation Dialog before writing to Google Sheets */}
+        {showPushConfirm && (
+          <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/60 backdrop-blur-xs p-4">
+            <div className="bg-white dark:bg-slate-900 rounded-2xl border border-slate-200 dark:border-slate-700 shadow-2xl max-w-lg w-full overflow-hidden">
+              <div className="px-5 py-4 border-b border-slate-200 dark:border-slate-800 flex items-center justify-between">
+                <div className="flex items-center gap-2.5">
+                  <div className="p-2 rounded-lg bg-emerald-50 dark:bg-emerald-950/70 text-emerald-600 dark:text-emerald-400">
+                    <Table2 className="w-5 h-5" />
+                  </div>
+                  <div>
+                    <h4 className="text-sm font-bold text-slate-900 dark:text-slate-100">
+                      Confirm Spreadsheet Update
+                    </h4>
+                    <p className="text-[11px] text-slate-500 dark:text-slate-400">
+                      Review the meter tables that will be updated in Google Sheets
+                    </p>
+                  </div>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => setShowPushConfirm(false)}
+                  className="p-1.5 text-slate-400 hover:text-slate-600 dark:hover:text-slate-200 rounded-lg"
+                >
+                  <X className="w-4 h-4" />
+                </button>
+              </div>
+
+              <div className="p-5 space-y-4 text-xs">
+                <div className="p-3 rounded-lg bg-slate-50 dark:bg-slate-800/70 border border-slate-200 dark:border-slate-700 space-y-1">
+                  <div>
+                    <span className="text-slate-500">Target Spreadsheet:</span>{' '}
+                    <span className="font-bold text-slate-900 dark:text-slate-100">
+                      {config.spreadsheetTitle || config.spreadsheetId}
+                    </span>
+                  </div>
+                  <div>
+                    <span className="text-slate-500">Organization:</span>{' '}
+                    <span className="font-semibold text-emerald-700 dark:text-emerald-400">
+                      {activeLayout === 'per_meter_tabs'
+                        ? `Own Tab & Table Per Meter (${activeMeterGroups.length} meter tabs + ${config.summarySheetName || DEFAULT_SUMMARY_SHEET_NAME})`
+                        : activeLayout === 'category_stacked_tables'
+                        ? `Category Tabs with ${activeMeterGroups.length} Separated Meter Tables`
+                        : '4 Consolidated Category Tabs'}
+                    </span>
+                  </div>
+                  <div>
+                    <span className="text-slate-500">Total Readings Affected:</span>{' '}
+                    <span className="font-bold text-slate-900 dark:text-slate-100">
+                      {totalLocalRecords} rows
+                    </span>
+                  </div>
+                </div>
+
+                {activeLayout !== 'category_tabs' && (
+                  <div className="max-h-52 overflow-y-auto border border-slate-200 dark:border-slate-700 rounded-lg divide-y divide-slate-100 dark:divide-slate-800">
+                    {activeMeterGroups.map((g) => (
+                      <div
+                        key={g.meter.id}
+                        className="px-3 py-2 flex items-center justify-between gap-2 text-[11px]"
+                      >
+                        <div className="min-w-0">
+                          <div className="font-semibold text-slate-800 dark:text-slate-200 truncate">
+                            {g.meter.name}
+                          </div>
+                          <div className="text-[10px] text-slate-500 font-mono truncate">
+                            Tab: {activeLayout === 'per_meter_tabs' ? g.tabTitle : config.worksheets[g.category]}
+                          </div>
+                        </div>
+                        <span className="px-2 py-0.5 rounded bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-300 font-mono font-semibold shrink-0">
+                          {g.records.length} rows
+                        </span>
+                      </div>
+                    ))}
+                  </div>
+                )}
+
+                {activeLayout === 'category_stacked_tables' && (
+                  <p className="text-[11px] text-amber-700 dark:text-amber-300 bg-amber-50 dark:bg-amber-950/50 border border-amber-200 dark:border-amber-800 rounded-lg p-2.5">
+                    Stacked Tables mode rebuilds the category tabs cleanly so each meter keeps its own separated table block.
+                  </p>
+                )}
+              </div>
+
+              <div className="px-5 py-3.5 bg-slate-50 dark:bg-slate-800/60 border-t border-slate-200 dark:border-slate-800 flex items-center justify-end gap-2.5">
+                <button
+                  type="button"
+                  onClick={() => setShowPushConfirm(false)}
+                  className="px-3.5 py-2 text-xs font-semibold text-slate-700 dark:text-slate-300 hover:bg-slate-200 dark:hover:bg-slate-700 rounded-lg transition-colors"
+                >
+                  Cancel
+                </button>
+                <button
+                  type="button"
+                  onClick={handleConfirmPushAll}
+                  className="px-4 py-2 text-xs font-bold text-white bg-emerald-600 hover:bg-emerald-700 rounded-lg shadow-xs transition-colors flex items-center gap-1.5"
+                >
+                  <Check className="w-3.5 h-3.5" />
+                  <span>Confirm &amp; Push All Tables</span>
+                </button>
+              </div>
+            </div>
+          </div>
+        )}
 
         {/* Sync Progress Bar */}
         {syncProgress && (
@@ -983,13 +1522,15 @@ export const GoogleSheetsSettings: React.FC<GoogleSheetsSettingsProps> = ({
             </div>
             {syncResult && (
               <div className="flex flex-wrap items-center gap-3 text-[11px] text-emerald-800 dark:text-emerald-300 pt-2 border-t border-emerald-200/80 dark:border-emerald-800/60 font-medium">
-                <span className="font-bold">⚡ Total Duration: {syncResult.durationSeconds}s</span>
+                <span className="font-bold">Duration: {syncResult.durationSeconds}s</span>
                 <span>•</span>
-                <span>{syncResult.inserted} New Rows Appended</span>
+                <span>{syncResult.tablesSynced ?? activeMeterGroups.length} Meter Tables</span>
                 <span>•</span>
-                <span>{syncResult.updated} Existing Rows Updated In-Place</span>
+                <span>{syncResult.inserted} New Rows Added</span>
                 <span>•</span>
-                <span>Zero Duplicate Rows</span>
+                <span>{syncResult.updated} Rows Updated In-Place</span>
+                <span>•</span>
+                <span>Zero Duplicates</span>
               </div>
             )}
           </div>
@@ -999,12 +1540,39 @@ export const GoogleSheetsSettings: React.FC<GoogleSheetsSettingsProps> = ({
         {pushError && (
           <div className="p-4 rounded-xl bg-red-50 dark:bg-red-950/80 border border-red-300 dark:border-red-800 text-red-800 dark:text-red-200 text-xs flex items-start gap-3 shadow-xs">
             <AlertCircle className="w-5 h-5 text-red-600 shrink-0 mt-0.5" />
-            <div className="space-y-1">
+            <div className="space-y-1.5">
               <div className="font-bold text-sm">Synchronization Failed</div>
               <div className="text-xs leading-relaxed">{pushError}</div>
-              <div className="pt-1">
+              {isPushInsufficientScopes && (
+                <div className="text-[11px] text-red-700 dark:text-red-200/90 leading-relaxed">
+                  Re-authorize your Google account and check the Google Sheets permission box on Google&apos;s consent screen before retrying.
+                </div>
+              )}
+              <div className="pt-1 flex flex-wrap gap-2">
+                {isPushInsufficientScopes && (
+                  <>
+                    <button
+                      type="button"
+                      onClick={handleLogin}
+                      disabled={isLoggingIn}
+                      className="px-3 py-1 text-xs font-bold text-white bg-emerald-600 hover:bg-emerald-700 rounded-lg transition-colors inline-flex items-center gap-1 disabled:opacity-60"
+                    >
+                      <RefreshCw className={`w-3 h-3 ${isLoggingIn ? 'animate-spin' : ''}`} />
+                      <span>Grant Google Sheets Permission</span>
+                    </button>
+                    <button
+                      type="button"
+                      onClick={handleGISLogin}
+                      disabled={isLoggingIn}
+                      className="px-3 py-1 text-xs font-semibold text-emerald-800 dark:text-emerald-200 bg-white dark:bg-slate-900 hover:bg-emerald-50 dark:hover:bg-slate-800 rounded-lg border border-emerald-300 dark:border-emerald-700 transition-colors inline-flex items-center gap-1 disabled:opacity-60"
+                    >
+                      <ShieldCheck className="w-3 h-3" />
+                      <span>Try Direct Google Sign-In (GIS)</span>
+                    </button>
+                  </>
+                )}
                 <button
-                  onClick={handlePushAll}
+                  onClick={handleRequestPushAll}
                   className="px-3 py-1 text-xs font-bold text-white bg-red-600 hover:bg-red-700 rounded-lg transition-colors inline-flex items-center gap-1"
                 >
                   <RefreshCw className="w-3 h-3" />

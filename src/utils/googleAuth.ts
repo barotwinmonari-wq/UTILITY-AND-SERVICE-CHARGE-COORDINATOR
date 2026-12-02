@@ -5,6 +5,7 @@ import {
   GoogleAuthProvider,
   onAuthStateChanged,
   signOut,
+  browserPopupRedirectResolver,
 } from 'firebase/auth';
 import firebaseConfig from '../../firebase-applet-config.json';
 import { AppUser } from '../types';
@@ -21,7 +22,10 @@ declare global {
             callback: (response: any) => void;
             error_callback?: (err: any) => void;
           }) => {
-            requestAccessToken: (overrideConfig?: { prompt?: string; hint?: string }) => void;
+            requestAccessToken: (overrideConfig?: {
+              prompt?: string;
+              hint?: string;
+            }) => void;
           };
         };
       };
@@ -33,16 +37,25 @@ declare global {
 const app = getApps().length === 0 ? initializeApp(firebaseConfig) : getApp();
 export const auth = getAuth(app);
 
-// Scopes
+export const REQUIRED_SHEETS_SCOPE =
+  'https://www.googleapis.com/auth/spreadsheets';
+
+// Scopes for Google Sheets & user profile
 export const SPREADSHEET_SCOPES = [
-  'https://www.googleapis.com/auth/spreadsheets',
+  REQUIRED_SHEETS_SCOPE,
   'https://www.googleapis.com/auth/userinfo.email',
   'https://www.googleapis.com/auth/userinfo.profile',
 ];
 
-const provider = new GoogleAuthProvider();
-SPREADSHEET_SCOPES.forEach((scope) => provider.addScope(scope));
-provider.setCustomParameters({ prompt: 'select_account' });
+function buildGoogleProvider(forceConsent = true): GoogleAuthProvider {
+  const p = new GoogleAuthProvider();
+  SPREADSHEET_SCOPES.forEach((scope) => p.addScope(scope));
+  p.setCustomParameters({
+    prompt: forceConsent ? 'select_account consent' : 'select_account',
+    include_granted_scopes: 'true',
+  });
+  return p;
+}
 
 export const OAUTH_CONFIG_INFO = {
   projectId: firebaseConfig.projectId,
@@ -50,72 +63,29 @@ export const OAUTH_CONFIG_INFO = {
   clientId: firebaseConfig.oAuthClientId,
 };
 
-// Persistent Session Storage Keys
-const SESSION_KEYS = {
-  USER: 'gpf_google_auth_user_v2',
-  TOKEN: 'gpf_google_auth_token_v2',
-  EXPIRES_AT: 'gpf_google_auth_expires_at_v2',
-  LINKED: 'gpf_google_auth_linked_v2',
-};
+// Clear any legacy localStorage-persisted tokens (tokens must stay in-memory only)
+const LEGACY_SESSION_KEYS = [
+  'gpf_google_auth_user_v2',
+  'gpf_google_auth_token_v2',
+  'gpf_google_auth_expires_at_v2',
+  'gpf_google_auth_linked_v2',
+];
 
-export function getSavedSession(): {
-  user: AppUser | null;
-  token: string | null;
-  expiresAt: number;
-  isLinked: boolean;
-} {
-  if (typeof window === 'undefined') {
-    return { user: null, token: null, expiresAt: 0, isLinked: false };
-  }
-  try {
-    const rawUser = localStorage.getItem(SESSION_KEYS.USER);
-    const token = localStorage.getItem(SESSION_KEYS.TOKEN);
-    const expiresAt = parseInt(
-      localStorage.getItem(SESSION_KEYS.EXPIRES_AT) || '0',
-      10
-    );
-    const isLinked = localStorage.getItem(SESSION_KEYS.LINKED) === 'true';
-    const user = rawUser ? JSON.parse(rawUser) : null;
-    return { user, token, expiresAt, isLinked };
-  } catch {
-    return { user: null, token: null, expiresAt: 0, isLinked: false };
-  }
-}
-
-export function saveSession(
-  user: AppUser,
-  token: string,
-  expiresInSeconds: number = 3600
-): void {
+function clearLegacyLocalStorageSession(): void {
   if (typeof window === 'undefined') return;
   try {
-    localStorage.setItem(SESSION_KEYS.USER, JSON.stringify(user));
-    localStorage.setItem(SESSION_KEYS.TOKEN, token);
-    localStorage.setItem(
-      SESSION_KEYS.EXPIRES_AT,
-      String(Date.now() + expiresInSeconds * 1000)
-    );
-    localStorage.setItem(SESSION_KEYS.LINKED, 'true');
-  } catch (e) {
-    console.error('Failed to save session to localStorage:', e);
-  }
-}
-
-export function clearSavedSession(): void {
-  if (typeof window === 'undefined') return;
-  try {
-    localStorage.removeItem(SESSION_KEYS.USER);
-    localStorage.removeItem(SESSION_KEYS.TOKEN);
-    localStorage.removeItem(SESSION_KEYS.EXPIRES_AT);
-    localStorage.removeItem(SESSION_KEYS.LINKED);
+    LEGACY_SESSION_KEYS.forEach((k) => localStorage.removeItem(k));
   } catch {}
 }
 
-// Initialize cached user & token from saved persistent session
-const initialSession = getSavedSession();
-let cachedAccessToken: string | null = initialSession.token;
-let cachedAppUser: AppUser | null = initialSession.user;
-let tokenClientInstance: any = null;
+if (typeof window !== 'undefined') {
+  clearLegacyLocalStorageSession();
+}
+
+// In-memory auth cache (access tokens are never stored in localStorage/sessionStorage)
+let cachedAccessToken: string | null = null;
+let tokenExpiresAt = 0;
+let cachedAppUser: AppUser | null = null;
 let isSigningIn = false;
 
 let authStateListeners: Array<
@@ -129,96 +99,55 @@ export function notifyAuthListeners(
 ) {
   cachedAppUser = user;
   cachedAccessToken = token;
-
-  if (user && token) {
-    saveSession(user, token, expiresInSeconds || 3600);
-  } else if (!user && !token) {
-    clearSavedSession();
-  }
+  tokenExpiresAt =
+    user && token ? Date.now() + (expiresInSeconds || 3600) * 1000 : 0;
 
   authStateListeners.forEach((fn) => fn(user, token));
 }
 
 /**
- * Checks if the cached access token is valid and not expired
+ * Checks if the in-memory cached access token is valid and not expired
  */
 export function isAccessTokenValid(): boolean {
   if (!cachedAccessToken) return false;
-  const { expiresAt } = getSavedSession();
-  if (!expiresAt) return true;
-  // Valid if more than 30 seconds left before expiration
-  return Date.now() < expiresAt - 30000;
+  if (!tokenExpiresAt) return true;
+  return Date.now() < tokenExpiresAt - 30000;
+}
+
+export function isRunningInIframe(): boolean {
+  if (typeof window === 'undefined') return false;
+  try {
+    return window.self !== window.top;
+  } catch {
+    return true;
+  }
 }
 
 /**
- * Pre-initialize Google Identity Services Token Client during page initialization.
- * MUST be done before user interaction so requestAccessToken can be called synchronously
- * on button click to avoid browser popup blockers.
+ * Verifies via Google's tokeninfo endpoint whether the OAuth token actually
+ * carries Google Sheets read/write permission.
  */
-export function initGISTokenClient(
-  onSuccessCallback?: (token: string, user: AppUser) => void,
-  onErrorCallback?: (err: any) => void
-) {
-  if (typeof window === 'undefined') return;
-
-  const tryInit = () => {
-    if (window.google?.accounts?.oauth2) {
-      try {
-        tokenClientInstance = window.google.accounts.oauth2.initTokenClient({
-          client_id: firebaseConfig.oAuthClientId,
-          scope: SPREADSHEET_SCOPES.join(' '),
-          callback: async (tokenResponse: any) => {
-            if (tokenResponse.error) {
-              const errMsg =
-                tokenResponse.error_description || tokenResponse.error;
-              if (onErrorCallback) onErrorCallback(new Error(errMsg));
-              return;
-            }
-            const token = tokenResponse.access_token;
-            if (!token) {
-              if (onErrorCallback)
-                onErrorCallback(
-                  new Error('No access token returned from Google')
-                );
-              return;
-            }
-
-            const expiresIn = tokenResponse.expires_in
-              ? parseInt(tokenResponse.expires_in, 10)
-              : 3600;
-
-            cachedAccessToken = token;
-            const user = await fetchGoogleUserProfile(token);
-            cachedAppUser = user;
-            notifyAuthListeners(user, token, expiresIn);
-            if (onSuccessCallback) onSuccessCallback(token, user);
-          },
-          error_callback: (err: any) => {
-            console.warn('GIS Error Callback:', err);
-            if (onErrorCallback) {
-              onErrorCallback(
-                new Error(
-                  err.message ||
-                    'Google Sign-in window was blocked. Please allow popups or use the direct tab button.'
-                )
-              );
-            }
-          },
-        });
-      } catch (err) {
-        console.error('Failed to initialize GIS token client:', err);
-      }
-    } else {
-      setTimeout(tryInit, 250);
+export async function verifyTokenHasSheetsScope(
+  token: string
+): Promise<{ checked: boolean; hasSheetsScope: boolean; grantedScopes: string[] }> {
+  try {
+    const res = await fetch(
+      `https://oauth2.googleapis.com/tokeninfo?access_token=${encodeURIComponent(token)}`
+    );
+    if (!res.ok) {
+      return { checked: false, hasSheetsScope: true, grantedScopes: [] };
     }
-  };
-
-  tryInit();
-}
-
-// Start GIS pre-initialization immediately on script load
-if (typeof window !== 'undefined') {
-  initGISTokenClient();
+    const data = await res.json();
+    const grantedScopes = String(data.scope || '')
+      .split(/\s+/)
+      .filter(Boolean);
+    const hasSheetsScope =
+      grantedScopes.includes(REQUIRED_SHEETS_SCOPE) ||
+      grantedScopes.includes('https://www.googleapis.com/auth/drive');
+    return { checked: true, hasSheetsScope, grantedScopes };
+  } catch {
+    return { checked: false, hasSheetsScope: true, grantedScopes: [] };
+  }
 }
 
 /**
@@ -273,22 +202,33 @@ export const initAuth = (
   };
   authStateListeners.push(listener);
 
-  // Immediately notify on startup if persistent session was restored from localStorage
-  if (cachedAppUser && cachedAccessToken) {
+  // Immediately notify if an active in-memory session exists
+  if (cachedAppUser && cachedAccessToken && isAccessTokenValid()) {
     listener(cachedAppUser, cachedAccessToken);
   }
 
-  // Hook into Firebase Auth for sessions that used Firebase
-  const fbUnsub = onAuthStateChanged(auth, async (fbUser) => {
+  // Sync with Firebase Auth state and clear cached token on sign-out
+  const fbUnsub = onAuthStateChanged(auth, (fbUser) => {
     if (isSigningIn) return;
-    if (fbUser && cachedAccessToken) {
-      const appUser: AppUser = {
-        uid: fbUser.uid,
-        email: fbUser.email,
-        displayName: fbUser.displayName,
-        photoURL: fbUser.photoURL,
-      };
-      notifyAuthListeners(appUser, cachedAccessToken);
+    if (fbUser) {
+      if (cachedAccessToken && isAccessTokenValid()) {
+        const appUser: AppUser = {
+          uid: fbUser.uid,
+          email: fbUser.email,
+          displayName: fbUser.displayName,
+          photoURL: fbUser.photoURL,
+        };
+        notifyAuthListeners(appUser, cachedAccessToken);
+      } else {
+        // Signed into Firebase previously, but no active in-memory Sheets access token
+        cachedAccessToken = null;
+        tokenExpiresAt = 0;
+        if (onAuthFailure) onAuthFailure();
+      }
+    } else if (!cachedAccessToken) {
+      cachedAppUser = null;
+      tokenExpiresAt = 0;
+      if (onAuthFailure) onAuthFailure();
     }
   });
 
@@ -310,64 +250,88 @@ function createAuthError(message: string, code?: string): AuthTriggerError {
 
 /**
  * Primary Google Sign-In Trigger (Firebase Auth Popup)
- * Uses Firebase's registered authDomain handler so dynamic preview origins do NOT
- * fail with Google OAuth "Error 400: origin_mismatch".
- * Called synchronously in click handler to satisfy popup blockers.
+ * Called synchronously in click handler to satisfy Chrome popup blockers.
  */
 export function triggerGoogleSignIn(
   onSuccess: (user: AppUser, token: string) => void,
-  onError: (err: AuthTriggerError) => void
+  onError: (err: AuthTriggerError) => void,
+  forceConsent = true
 ) {
   isSigningIn = true;
+  const activeProvider = buildGoogleProvider(forceConsent);
 
-  signInWithPopup(auth, provider)
+  signInWithPopup(auth, activeProvider, browserPopupRedirectResolver)
     .then(async (result) => {
       const credential = GoogleAuthProvider.credentialFromResult(result);
       if (!credential?.accessToken) {
         throw createAuthError(
-          'Google sign-in completed, but no Google Sheets access token was returned. Please grant Spreadsheet permissions and try again.',
+          'Google sign-in completed, but no Google Sheets access token was returned. Please grant Google Sheets permission when prompted and try again.',
           'auth/missing-access-token'
         );
       }
 
-      cachedAccessToken = credential.accessToken;
+      const token = credential.accessToken;
+      const scopeCheck = await verifyTokenHasSheetsScope(token);
+      if (scopeCheck.checked && !scopeCheck.hasSheetsScope) {
+        throw createAuthError(
+          `Signed in as ${result.user.email || 'your Google account'}, but Google Sheets permission was not granted. On the Google consent screen, make sure to check the box for "See, edit, create, and delete all your Google Sheets spreadsheets" and click Continue.`,
+          'auth/insufficient-scopes'
+        );
+      }
+
       const appUser: AppUser = {
         uid: result.user.uid,
         email: result.user.email,
         displayName: result.user.displayName,
         photoURL: result.user.photoURL,
       };
-      cachedAppUser = appUser;
-      notifyAuthListeners(appUser, cachedAccessToken, 3600);
-      onSuccess(appUser, cachedAccessToken);
+      notifyAuthListeners(appUser, token, 3600);
+      onSuccess(appUser, token);
     })
     .catch((error: any) => {
       console.error('Firebase Google Sign-In Error:', error);
       const code: string | undefined = error?.code;
+      const hostname =
+        typeof window !== 'undefined' ? window.location.hostname : 'this domain';
 
-      if (code === 'auth/unauthorized-domain') {
-        const hostname =
-          typeof window !== 'undefined' ? window.location.hostname : 'this domain';
+      if (code === 'auth/insufficient-scopes') {
+        onError(error);
+      } else if (code === 'auth/unauthorized-domain') {
         onError(
           createAuthError(
-            `This domain (${hostname}) is not authorized in Firebase Authentication yet. Add "${hostname}" to Firebase Authorized Domains, use Direct GCP OAuth if this origin is registered in Cloud Console, or paste an Access Token below.`,
+            `Domain "${hostname}" is not in Firebase Authorized Domains (auth/unauthorized-domain). Add "${hostname}" in Firebase Authentication → Settings → Authorized domains, or try Direct Google Sign-In (GIS).`,
+            code
+          )
+        );
+      } else if (code === 'auth/popup-blocked') {
+        onError(
+          createAuthError(
+            'Chrome blocked the Google sign-in popup (auth/popup-blocked). Allow popups for this site in the address bar, or try Direct Google Sign-In (GIS) below.',
             code
           )
         );
       } else if (
         code === 'auth/popup-closed-by-user' ||
-        code === 'auth/popup-blocked'
+        code === 'auth/internal-error' ||
+        code === 'auth/web-storage-unsupported'
       ) {
         onError(
           createAuthError(
-            'The sign-in popup was blocked or closed. Open the app in a full browser tab or allow popups to complete sign-in.',
+            `The Google sign-in window closed before completing (${code}). In Chrome, third-party cookie restrictions inside an embedded preview iframe can block Firebase's sign-in handshake. Try Direct Google Sign-In (GIS) below, allow third-party cookies for firebaseapp.com / accounts.google.com, or open in a full browser tab.`,
             code
           )
         );
       } else if (code === 'auth/cancelled-popup-request') {
         onError(
           createAuthError(
-            'Another sign-in window is already open. Please finish or close it and try again.',
+            'Another sign-in window was already open (auth/cancelled-popup-request). Please close any open Google sign-in tabs/popups and try again.',
+            code
+          )
+        );
+      } else if (code === 'auth/operation-not-allowed') {
+        onError(
+          createAuthError(
+            'Google Sign-In is not enabled in Firebase Authentication (auth/operation-not-allowed). Enable Google provider in Firebase Console or try Direct Google Sign-In (GIS).',
             code
           )
         );
@@ -386,47 +350,111 @@ export function triggerGoogleSignIn(
 }
 
 /**
- * Optional Direct Google Identity Services (GIS) Sign-In
- * Useful when the current origin is registered in GCP OAuth Client Authorized JavaScript origins.
+ * Direct Google Identity Services (GIS) Sign-In
+ * Bypasses Firebase's cross-origin firebaseapp.com auth iframe when Chrome third-party
+ * cookies are blocked inside an iframe. Requires the current origin in GCP OAuth Client
+ * Authorized JavaScript origins.
+ * Must be called synchronously from a user click event.
  */
 export function triggerGISSignIn(
   onSuccess: (user: AppUser, token: string) => void,
-  onError: (err: AuthTriggerError) => void
+  onError: (err: AuthTriggerError) => void,
+  forceConsent = true
 ) {
-  initGISTokenClient(
-    (token, user) => onSuccess(user, token),
-    (err) =>
-      onError(
-        createAuthError(
-          err?.message || 'Google Identity Services popup failed.',
-          'gis/error'
-        )
+  if (typeof window === 'undefined' || !window.google?.accounts?.oauth2) {
+    onError(
+      createAuthError(
+        'Google Identity Services script has not finished loading or is blocked by your browser/extension. Please refresh or paste an Access Token below.',
+        'gis/not-ready'
       )
-  );
-
-  if (tokenClientInstance) {
-    try {
-      tokenClientInstance.requestAccessToken({
-        prompt: 'select_account',
-      });
-      return;
-    } catch (e: any) {
-      onError(
-        createAuthError(
-          e?.message || 'Failed to launch Google Identity Services popup.',
-          'gis/launch-failed'
-        )
-      );
-      return;
-    }
+    );
+    return;
   }
 
-  onError(
-    createAuthError(
-      'Google Identity Services script is still loading or blocked. Please wait a moment and try again.',
-      'gis/not-ready'
-    )
-  );
+  try {
+    const client = window.google.accounts.oauth2.initTokenClient({
+      client_id: firebaseConfig.oAuthClientId,
+      scope: SPREADSHEET_SCOPES.join(' '),
+      callback: async (tokenResponse: any) => {
+        if (tokenResponse?.error) {
+          const errCode =
+            tokenResponse.error === 'origin_mismatch'
+              ? 'gis/origin-mismatch'
+              : `gis/${tokenResponse.error}`;
+          const errMsg =
+            tokenResponse.error_description || tokenResponse.error;
+          onError(createAuthError(errMsg, errCode));
+          return;
+        }
+        const token = tokenResponse?.access_token;
+        if (!token) {
+          onError(
+            createAuthError(
+              'No access token was returned from Google.',
+              'gis/missing-access-token'
+            )
+          );
+          return;
+        }
+
+        const scopeCheck = await verifyTokenHasSheetsScope(token);
+        if (scopeCheck.checked && !scopeCheck.hasSheetsScope) {
+          onError(
+            createAuthError(
+              'Google sign-in succeeded, but Google Sheets permission was not granted. Please click again and check the Google Sheets permission box on the consent screen.',
+              'auth/insufficient-scopes'
+            )
+          );
+          return;
+        }
+
+        const expiresIn = tokenResponse.expires_in
+          ? parseInt(tokenResponse.expires_in, 10)
+          : 3600;
+
+        const user = await fetchGoogleUserProfile(token);
+        notifyAuthListeners(user, token, expiresIn);
+        onSuccess(user, token);
+      },
+      error_callback: (err: any) => {
+        console.warn('GIS Error Callback:', err);
+        const type = err?.type || 'unknown';
+        if (type === 'popup_failed_to_open') {
+          onError(
+            createAuthError(
+              'Chrome blocked the Direct Google Sign-In popup. Please allow popups in your address bar and try again.',
+              'gis/popup-blocked'
+            )
+          );
+        } else if (type === 'popup_closed') {
+          onError(
+            createAuthError(
+              'The Direct Google Sign-In window was closed before completing.',
+              'gis/popup-closed'
+            )
+          );
+        } else {
+          onError(
+            createAuthError(
+              err?.message || 'Direct Google Sign-In could not be completed.',
+              `gis/${type}`
+            )
+          );
+        }
+      },
+    });
+
+    client.requestAccessToken({
+      prompt: forceConsent ? 'consent' : 'select_account',
+    });
+  } catch (e: any) {
+    onError(
+      createAuthError(
+        e?.message || 'Failed to launch Google Identity Services popup.',
+        'gis/launch-failed'
+      )
+    );
+  }
 }
 
 /**
@@ -436,11 +464,16 @@ export async function setManualAccessToken(token: string): Promise<AppUser> {
   const clean = token.trim();
   if (!clean) throw new Error('Token cannot be empty');
 
-  // Verify token by fetching user profile
-  const user = await fetchGoogleUserProfile(clean, true);
-  cachedAccessToken = clean;
-  cachedAppUser = user;
-  notifyAuthListeners(user, clean);
+  const scopeCheck = await verifyTokenHasSheetsScope(clean);
+  if (scopeCheck.checked && !scopeCheck.hasSheetsScope) {
+    throw createAuthError(
+      'This access token does not include Google Sheets permission (https://www.googleapis.com/auth/spreadsheets). Please generate a token with the Google Sheets scope and try again.',
+      'auth/insufficient-scopes'
+    );
+  }
+
+  const user = await fetchGoogleUserProfile(clean, !scopeCheck.checked);
+  notifyAuthListeners(user, clean, 3600);
   return user;
 }
 
@@ -448,14 +481,14 @@ export async function setManualAccessToken(token: string): Promise<AppUser> {
  * Returns the active Google Sheets access token synchronously
  */
 export const getCachedAccessToken = (): string | null => {
-  return cachedAccessToken;
+  return isAccessTokenValid() ? cachedAccessToken : null;
 };
 
 /**
  * Returns the active in-memory Google Sheets access token
  */
 export const getAccessToken = async (): Promise<string | null> => {
-  return cachedAccessToken;
+  return getCachedAccessToken();
 };
 
 /**
@@ -472,8 +505,7 @@ export const googleSignOut = async (): Promise<void> => {
   try {
     await signOut(auth);
   } catch {}
-  cachedAccessToken = null;
-  cachedAppUser = null;
+  clearLegacyLocalStorageSession();
   notifyAuthListeners(null, null);
 };
 

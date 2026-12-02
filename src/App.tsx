@@ -44,6 +44,7 @@ import {
   getSheetsConfig,
   upsertRecordToSheet,
   enqueuePendingSync,
+  getTargetTabForRecord,
 } from './utils/googleSheetsSync';
 import { RotateCcw, Check, Download, Trash2 } from 'lucide-react';
 
@@ -164,7 +165,8 @@ export default function App() {
     try {
       const res = await upsertRecordToSheet(category, item, cfg, accessToken);
       const actionLabel = res.action === 'insert' ? 'Appended to' : 'Updated row in';
-      showToast(`Saved & ${actionLabel} Google Sheet '${cfg.worksheets[category]}'`);
+      const targetTab = res.targetSheet || getTargetTabForRecord(category, item, cfg);
+      showToast(`Saved & ${actionLabel} Google Sheet '${targetTab}'`);
     } catch (err: any) {
       console.error('Google Sheets background sync failed:', err);
       enqueuePendingSync(category, 'upsert', item);

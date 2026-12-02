@@ -10,29 +10,6 @@ import {
 import firebaseConfig from '../../firebase-applet-config.json';
 import { AppUser } from '../types';
 
-// Global declarations for Google Identity Services (GIS)
-declare global {
-  interface Window {
-    google?: {
-      accounts: {
-        oauth2: {
-          initTokenClient: (config: {
-            client_id: string;
-            scope: string;
-            callback: (response: any) => void;
-            error_callback?: (err: any) => void;
-          }) => {
-            requestAccessToken: (overrideConfig?: {
-              prompt?: string;
-              hint?: string;
-            }) => void;
-          };
-        };
-      };
-    };
-  }
-}
-
 // Initialize Firebase App instance singleton
 const app = getApps().length === 0 ? initializeApp(firebaseConfig) : getApp();
 export const auth = getAuth(app);
@@ -299,14 +276,14 @@ export function triggerGoogleSignIn(
       } else if (code === 'auth/unauthorized-domain') {
         onError(
           createAuthError(
-            `Domain "${hostname}" is not in Firebase Authorized Domains (auth/unauthorized-domain). Add "${hostname}" in Firebase Authentication → Settings → Authorized domains, or try Direct Google Sign-In (GIS).`,
+            `Domain "${hostname}" is not in Firebase Authorized Domains (auth/unauthorized-domain). Add "${hostname}" in Firebase Authentication → Settings → Authorized domains, or open the app in a full browser tab.`,
             code
           )
         );
       } else if (code === 'auth/popup-blocked') {
         onError(
           createAuthError(
-            'Chrome blocked the Google sign-in popup (auth/popup-blocked). Allow popups for this site in the address bar, or try Direct Google Sign-In (GIS) below.',
+            'Chrome blocked the Google sign-in popup (auth/popup-blocked). Allow popups for this site in the address bar and click Retry Connect Google Account, or open in a full browser tab.',
             code
           )
         );
@@ -317,7 +294,7 @@ export function triggerGoogleSignIn(
       ) {
         onError(
           createAuthError(
-            `The Google sign-in window closed before completing (${code}). In Chrome, third-party cookie restrictions inside an embedded preview iframe can block Firebase's sign-in handshake. Try Direct Google Sign-In (GIS) below, allow third-party cookies for firebaseapp.com / accounts.google.com, or open in a full browser tab.`,
+            `The Google sign-in window closed before completing (${code}). In Chrome, third-party cookie restrictions inside an embedded preview iframe can block Firebase's sign-in handshake. Click "Open App in Full Browser Tab to Sign In" below, or allow third-party cookies for firebaseapp.com and accounts.google.com.`,
             code
           )
         );
@@ -331,7 +308,7 @@ export function triggerGoogleSignIn(
       } else if (code === 'auth/operation-not-allowed') {
         onError(
           createAuthError(
-            'Google Sign-In is not enabled in Firebase Authentication (auth/operation-not-allowed). Enable Google provider in Firebase Console or try Direct Google Sign-In (GIS).',
+            'Google Sign-In is not enabled in Firebase Authentication (auth/operation-not-allowed). Enable the Google provider in Firebase Console Authentication → Sign-in method.',
             code
           )
         );
@@ -347,114 +324,6 @@ export function triggerGoogleSignIn(
     .finally(() => {
       isSigningIn = false;
     });
-}
-
-/**
- * Direct Google Identity Services (GIS) Sign-In
- * Bypasses Firebase's cross-origin firebaseapp.com auth iframe when Chrome third-party
- * cookies are blocked inside an iframe. Requires the current origin in GCP OAuth Client
- * Authorized JavaScript origins.
- * Must be called synchronously from a user click event.
- */
-export function triggerGISSignIn(
-  onSuccess: (user: AppUser, token: string) => void,
-  onError: (err: AuthTriggerError) => void,
-  forceConsent = true
-) {
-  if (typeof window === 'undefined' || !window.google?.accounts?.oauth2) {
-    onError(
-      createAuthError(
-        'Google Identity Services script has not finished loading or is blocked by your browser/extension. Please refresh or paste an Access Token below.',
-        'gis/not-ready'
-      )
-    );
-    return;
-  }
-
-  try {
-    const client = window.google.accounts.oauth2.initTokenClient({
-      client_id: firebaseConfig.oAuthClientId,
-      scope: SPREADSHEET_SCOPES.join(' '),
-      callback: async (tokenResponse: any) => {
-        if (tokenResponse?.error) {
-          const errCode =
-            tokenResponse.error === 'origin_mismatch'
-              ? 'gis/origin-mismatch'
-              : `gis/${tokenResponse.error}`;
-          const errMsg =
-            tokenResponse.error_description || tokenResponse.error;
-          onError(createAuthError(errMsg, errCode));
-          return;
-        }
-        const token = tokenResponse?.access_token;
-        if (!token) {
-          onError(
-            createAuthError(
-              'No access token was returned from Google.',
-              'gis/missing-access-token'
-            )
-          );
-          return;
-        }
-
-        const scopeCheck = await verifyTokenHasSheetsScope(token);
-        if (scopeCheck.checked && !scopeCheck.hasSheetsScope) {
-          onError(
-            createAuthError(
-              'Google sign-in succeeded, but Google Sheets permission was not granted. Please click again and check the Google Sheets permission box on the consent screen.',
-              'auth/insufficient-scopes'
-            )
-          );
-          return;
-        }
-
-        const expiresIn = tokenResponse.expires_in
-          ? parseInt(tokenResponse.expires_in, 10)
-          : 3600;
-
-        const user = await fetchGoogleUserProfile(token);
-        notifyAuthListeners(user, token, expiresIn);
-        onSuccess(user, token);
-      },
-      error_callback: (err: any) => {
-        console.warn('GIS Error Callback:', err);
-        const type = err?.type || 'unknown';
-        if (type === 'popup_failed_to_open') {
-          onError(
-            createAuthError(
-              'Chrome blocked the Direct Google Sign-In popup. Please allow popups in your address bar and try again.',
-              'gis/popup-blocked'
-            )
-          );
-        } else if (type === 'popup_closed') {
-          onError(
-            createAuthError(
-              'The Direct Google Sign-In window was closed before completing.',
-              'gis/popup-closed'
-            )
-          );
-        } else {
-          onError(
-            createAuthError(
-              err?.message || 'Direct Google Sign-In could not be completed.',
-              `gis/${type}`
-            )
-          );
-        }
-      },
-    });
-
-    client.requestAccessToken({
-      prompt: forceConsent ? 'consent' : 'select_account',
-    });
-  } catch (e: any) {
-    onError(
-      createAuthError(
-        e?.message || 'Failed to launch Google Identity Services popup.',
-        'gis/launch-failed'
-      )
-    );
-  }
 }
 
 /**

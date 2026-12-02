@@ -26,9 +26,9 @@ import {
 } from '../utils/googleSheetsSync';
 import {
   triggerGoogleSignIn,
-  triggerGISSignIn,
   googleSignOut,
   setManualAccessToken,
+  isRunningInIframe,
 } from '../utils/googleAuth';
 import { GoogleSignInButton } from './GoogleSignInButton';
 import {
@@ -164,33 +164,6 @@ export const GoogleSheetsSettings: React.FC<GoogleSheetsSettingsProps> = ({
         console.error(err);
         setLoginErrorCode(err.code || null);
         setLoginError(err.message || 'Failed to authenticate with Google');
-      }
-    );
-  };
-
-  // Fallback: Direct Google Identity Services (GIS) Login (bypasses Firebase iframe cookies)
-  const handleGISLogin = () => {
-    setIsLoggingIn(true);
-    setLoginError(null);
-    setLoginErrorCode(null);
-    triggerGISSignIn(
-      (user, token) => {
-        setIsLoggingIn(false);
-        setVerifyError(null);
-        setPushError(null);
-        onAuthSuccess(user, token);
-        setVerifySuccess('Connected via Direct Google Sign-In with Google Sheets permission');
-        if (config.spreadsheetId) {
-          handleVerifySpreadsheet(config.spreadsheetId, false, token);
-        } else if (parseSpreadsheetId(sheetInput)) {
-          handleVerifySpreadsheet(sheetInput, true, token);
-        }
-      },
-      (err) => {
-        setIsLoggingIn(false);
-        console.error(err);
-        setLoginErrorCode(err.code || null);
-        setLoginError(err.message || 'Direct Google Sign-In failed');
       }
     );
   };
@@ -468,9 +441,6 @@ export const GoogleSheetsSettings: React.FC<GoogleSheetsSettingsProps> = ({
   const isFirebaseUnauthorizedDomain =
     loginErrorCode === 'auth/unauthorized-domain' ||
     /unauthorized[-_ ]?domain|not authorized in firebase/i.test(loginError || '');
-  const isGoogleOriginMismatch =
-    loginErrorCode === 'gis/origin-mismatch' ||
-    /origin[_ -]mismatch/i.test(loginError || '');
   const isInsufficientScopes =
     loginErrorCode === 'auth/insufficient-scopes' ||
     /insufficient.*scope/i.test(loginError || '');
@@ -553,14 +523,8 @@ export const GoogleSheetsSettings: React.FC<GoogleSheetsSettingsProps> = ({
             </div>
 
             <p className="text-xs text-slate-600 dark:text-slate-400 mt-3 leading-relaxed">
-              Connect your authorized Google account. This connection is <strong className="text-slate-800 dark:text-slate-200 font-semibold">permanently linked</strong> across page refreshes and browser sessions until you explicitly click Disconnect.
+              Connect your authorized Google account. This connection stays <strong className="text-slate-800 dark:text-slate-200 font-semibold">active in your session</strong> until you click Disconnect.
             </p>
-            <p className="text-[11px] text-slate-500 dark:text-slate-400 mt-2">
-              If Google reports <code>origin_mismatch</code>, add this origin under Authorized JavaScript origins for the app&apos;s Web OAuth client in Google Cloud Console:
-            </p>
-            <code className="mt-1 block break-all rounded bg-slate-50 dark:bg-slate-800 px-2 py-1.5 font-mono text-[11px] text-slate-700 dark:text-slate-300">
-              {window.location.origin}
-            </code>
 
             {currentUser ? (
               <div className="mt-4 p-4 rounded-xl bg-gradient-to-br from-emerald-50/70 to-slate-50 dark:from-emerald-950/30 dark:to-slate-800/60 border border-emerald-200/80 dark:border-emerald-800/80 space-y-3">
@@ -625,16 +589,17 @@ export const GoogleSheetsSettings: React.FC<GoogleSheetsSettingsProps> = ({
                   label="Connect Google Account"
                 />
 
-                <button
-                  type="button"
-                  onClick={handleGISLogin}
-                  disabled={isLoggingIn}
-                  className="w-full inline-flex items-center justify-center gap-2 px-3 py-2 rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50 hover:bg-slate-100 dark:bg-slate-800/70 dark:hover:bg-slate-800 text-slate-700 dark:text-slate-300 text-xs font-semibold transition-colors disabled:opacity-60"
-                  title="Use Google Identity Services directly if Chrome third-party cookie settings block the Firebase popup"
-                >
-                  <ShieldCheck className="w-3.5 h-3.5 text-emerald-600 dark:text-emerald-400" />
-                  <span>Direct Chrome Google Sign-In (GIS Fallback)</span>
-                </button>
+                {isRunningInIframe() && (
+                  <a
+                    href={typeof window !== 'undefined' ? window.location.href : '#'}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="w-full inline-flex items-center justify-center gap-2 px-3 py-2 rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50 hover:bg-slate-100 dark:bg-slate-800/70 dark:hover:bg-slate-800 text-slate-700 dark:text-slate-300 text-xs font-semibold transition-colors"
+                  >
+                    <ExternalLink className="w-3.5 h-3.5 text-emerald-600 dark:text-emerald-400" />
+                    <span>Open App in Full Browser Tab to Sign In</span>
+                  </a>
+                )}
 
                 {/* Collapsible Manual Token Input */}
                 <div className="pt-1">
@@ -687,8 +652,6 @@ export const GoogleSheetsSettings: React.FC<GoogleSheetsSettingsProps> = ({
                     <div className="font-bold">
                       {isInsufficientScopes
                         ? 'Google Sheets permission was not granted'
-                        : isGoogleOriginMismatch
-                        ? 'Google OAuth origin is not authorized'
                         : isFirebaseUnauthorizedDomain
                         ? 'Domain is not authorized in Firebase Authentication'
                         : 'Sign-in could not be completed'}
@@ -696,55 +659,39 @@ export const GoogleSheetsSettings: React.FC<GoogleSheetsSettingsProps> = ({
                     <div className="text-[11px] text-amber-800 dark:text-amber-200 mt-1 leading-relaxed break-words">
                       {loginError}
                     </div>
-                    {(isGoogleOriginMismatch || isFirebaseUnauthorizedDomain) && (
+                    {isFirebaseUnauthorizedDomain && (
                       <code className="mt-2 block break-all rounded bg-amber-100 dark:bg-amber-900/50 px-2 py-1.5 font-mono text-[11px] text-amber-950 dark:text-amber-100">
-                        {isFirebaseUnauthorizedDomain
-                          ? window.location.hostname
-                          : window.location.origin}
+                        {window.location.hostname}
                       </code>
                     )}
                   </div>
                 </div>
 
-                {!isGoogleOriginMismatch && (
-                  <div className="pt-1 flex flex-col gap-2">
-                    {isInsufficientScopes && (
-                      <button
-                        type="button"
-                        onClick={handleLogin}
-                        disabled={isLoggingIn}
-                        className="w-full inline-flex items-center justify-center gap-1.5 px-3 py-2 text-xs font-bold text-white bg-emerald-600 hover:bg-emerald-700 rounded-lg shadow-xs transition-colors disabled:opacity-60"
-                      >
-                        <RefreshCw className={`w-3.5 h-3.5 ${isLoggingIn ? 'animate-spin' : ''}`} />
-                        <span>Grant Google Sheets Permission</span>
-                      </button>
-                    )}
+                <div className="pt-1 flex flex-col gap-2">
+                  <button
+                    type="button"
+                    onClick={handleLogin}
+                    disabled={isLoggingIn}
+                    className="w-full inline-flex items-center justify-center gap-1.5 px-3 py-2 text-xs font-bold text-white bg-emerald-600 hover:bg-emerald-700 rounded-lg shadow-xs transition-colors disabled:opacity-60"
+                  >
+                    <RefreshCw className={`w-3.5 h-3.5 ${isLoggingIn ? 'animate-spin' : ''}`} />
+                    <span>
+                      {isInsufficientScopes
+                        ? 'Grant Google Sheets Permission'
+                        : 'Retry Connect Google Account'}
+                    </span>
+                  </button>
 
-                    <button
-                      type="button"
-                      onClick={handleGISLogin}
-                      disabled={isLoggingIn}
-                      className={`w-full inline-flex items-center justify-center gap-1.5 px-3 py-2 text-xs font-bold rounded-lg transition-colors disabled:opacity-60 ${
-                        isInsufficientScopes
-                          ? 'text-emerald-800 dark:text-emerald-200 bg-emerald-50 hover:bg-emerald-100 dark:bg-emerald-950/60 dark:hover:bg-emerald-900 border border-emerald-300 dark:border-emerald-700'
-                          : 'text-white bg-emerald-600 hover:bg-emerald-700 shadow-xs'
-                      }`}
-                    >
-                      <ShieldCheck className="w-3.5 h-3.5" />
-                      <span>Try Direct Chrome Google Sign-In (GIS)</span>
-                    </button>
-
-                    <a
-                      href={typeof window !== 'undefined' ? window.location.href : '#'}
-                      target="_blank"
-                      rel="noopener noreferrer"
-                      className="w-full inline-flex items-center justify-center gap-1.5 px-3 py-1.5 text-xs font-semibold text-amber-900 dark:text-amber-100 bg-amber-100/80 hover:bg-amber-200/80 dark:bg-amber-900/50 dark:hover:bg-amber-900 rounded-lg border border-amber-300 dark:border-amber-700 transition-colors"
-                    >
-                      <ExternalLink className="w-3.5 h-3.5" />
-                      <span>Open App in Full Browser Tab to Sign In</span>
-                    </a>
-                  </div>
-                )}
+                  <a
+                    href={typeof window !== 'undefined' ? window.location.href : '#'}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="w-full inline-flex items-center justify-center gap-1.5 px-3 py-1.5 text-xs font-semibold text-amber-900 dark:text-amber-100 bg-amber-100/80 hover:bg-amber-200/80 dark:bg-amber-900/50 dark:hover:bg-amber-900 rounded-lg border border-amber-300 dark:border-amber-700 transition-colors"
+                  >
+                    <ExternalLink className="w-3.5 h-3.5" />
+                    <span>Open App in Full Browser Tab to Sign In</span>
+                  </a>
+                </div>
               </div>
             )}
           </div>
@@ -901,15 +848,6 @@ export const GoogleSheetsSettings: React.FC<GoogleSheetsSettingsProps> = ({
                         >
                           <RefreshCw className={`w-3.5 h-3.5 ${isLoggingIn ? 'animate-spin' : ''}`} />
                           <span>Grant Google Sheets Permission</span>
-                        </button>
-                        <button
-                          type="button"
-                          onClick={handleGISLogin}
-                          disabled={isLoggingIn}
-                          className="px-3 py-1.5 text-xs font-semibold text-emerald-800 dark:text-emerald-200 bg-white dark:bg-slate-900 hover:bg-emerald-50 dark:hover:bg-slate-800 rounded-lg border border-emerald-300 dark:border-emerald-700 transition-colors inline-flex items-center gap-1.5 disabled:opacity-60"
-                        >
-                          <ShieldCheck className="w-3.5 h-3.5" />
-                          <span>Try Direct Google Sign-In (GIS)</span>
                         </button>
                       </div>
                     )}
@@ -1550,26 +1488,15 @@ export const GoogleSheetsSettings: React.FC<GoogleSheetsSettingsProps> = ({
               )}
               <div className="pt-1 flex flex-wrap gap-2">
                 {isPushInsufficientScopes && (
-                  <>
-                    <button
-                      type="button"
-                      onClick={handleLogin}
-                      disabled={isLoggingIn}
-                      className="px-3 py-1 text-xs font-bold text-white bg-emerald-600 hover:bg-emerald-700 rounded-lg transition-colors inline-flex items-center gap-1 disabled:opacity-60"
-                    >
-                      <RefreshCw className={`w-3 h-3 ${isLoggingIn ? 'animate-spin' : ''}`} />
-                      <span>Grant Google Sheets Permission</span>
-                    </button>
-                    <button
-                      type="button"
-                      onClick={handleGISLogin}
-                      disabled={isLoggingIn}
-                      className="px-3 py-1 text-xs font-semibold text-emerald-800 dark:text-emerald-200 bg-white dark:bg-slate-900 hover:bg-emerald-50 dark:hover:bg-slate-800 rounded-lg border border-emerald-300 dark:border-emerald-700 transition-colors inline-flex items-center gap-1 disabled:opacity-60"
-                    >
-                      <ShieldCheck className="w-3 h-3" />
-                      <span>Try Direct Google Sign-In (GIS)</span>
-                    </button>
-                  </>
+                  <button
+                    type="button"
+                    onClick={handleLogin}
+                    disabled={isLoggingIn}
+                    className="px-3 py-1 text-xs font-bold text-white bg-emerald-600 hover:bg-emerald-700 rounded-lg transition-colors inline-flex items-center gap-1 disabled:opacity-60"
+                  >
+                    <RefreshCw className={`w-3 h-3 ${isLoggingIn ? 'animate-spin' : ''}`} />
+                    <span>Grant Google Sheets Permission</span>
+                  </button>
                 )}
                 <button
                   onClick={handleRequestPushAll}

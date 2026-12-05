@@ -19,8 +19,10 @@ import {
   ElectricityPostpaidReading,
   ElectricityPrepaidToken,
   MeterCategory,
+  MeterDefinition,
   GoogleSheetsConfig,
   AppUser,
+  SharedWorkspaceLinkState,
 } from './types';
 import {
   initializeStorage,
@@ -40,13 +42,38 @@ import {
   clearAllStoresToZero,
 } from './utils/storage';
 import { exportComprehensiveUtilityWorkbook } from './utils/excelExport';
-import { initAuth, getCurrentUser, getCachedAccessToken } from './utils/googleAuth';
+import {
+  initAuth,
+  getCurrentUser,
+  getCachedAccessToken,
+  triggerGoogleSignIn,
+} from './utils/googleAuth';
 import {
   getSheetsConfig,
+  saveSheetsConfig,
   upsertRecordToSheet,
+  pushRecordViaAppsScriptBridge,
+  isValidAppsScriptBridgeUrl,
   enqueuePendingSync,
+  flushPendingSyncQueue,
   getTargetTabForRecord,
+  applySharedWorkspaceConfigToLocal,
 } from './utils/googleSheetsSync';
+import {
+  isCurrentAuthOwner,
+  saveSharedWorkspaceConfigToCloud,
+  subscribeMeterRegistryDocs,
+  subscribeSharedWorkspaceConfig,
+} from './utils/firebaseDb';
+import {
+  applyCloudMeterRegistryDocs,
+  getActiveMetersCatalog,
+  getRemovedBuiltInMeters,
+  onboardNewMeter,
+  removeMeterFromRegistry,
+  restoreBuiltInMeter,
+  subscribeMeterRegistryChange,
+} from './utils/meterRegistry';
 import { RotateCcw, Check, Download, Trash2 } from 'lucide-react';
 
 export default function App() {
@@ -54,6 +81,11 @@ export default function App() {
   const [currentUser, setCurrentUser] = useState<AppUser | null>(getCurrentUser);
   const [accessToken, setAccessToken] = useState<string | null>(getCachedAccessToken);
   const [sheetsConfig, setSheetsConfig] = useState<GoogleSheetsConfig>(getSheetsConfig);
+  const [sharedWorkspace, setSharedWorkspace] = useState<SharedWorkspaceLinkState | null>(null);
+  const [activeMeters, setActiveMeters] = useState<MeterDefinition[]>(getActiveMetersCatalog);
+  const [removedBuiltInMeters, setRemovedBuiltInMeters] = useState<MeterDefinition[]>(
+    getRemovedBuiltInMeters
+  );
 
   const [isDark, setIsDark] = useState<boolean>(() => {
     if (typeof window !== 'undefined') {
@@ -87,7 +119,7 @@ export default function App() {
 
   const showToast = (msg: string) => {
     setToastMessage(msg);
-    setTimeout(() => setToastMessage(null), 3000);
+    setTimeout(() => setToastMessage(null), 3500);
   };
 
   // Dark mode effect
@@ -123,6 +155,50 @@ export default function App() {
     reloadData();
   }, []);
 
+  // Subscribe to dynamic meter registry changes (local + Firestore)
+  useEffect(() => {
+    const unsubLocal = subscribeMeterRegistryChange((updated) => {
+      setActiveMeters(updated);
+      setRemovedBuiltInMeters(getRemovedBuiltInMeters());
+    });
+
+    const unsubCloudMeters = subscribeMeterRegistryDocs(
+      (docs) => {
+        const updated = applyCloudMeterRegistryDocs(docs);
+        setActiveMeters(updated);
+        setRemovedBuiltInMeters(getRemovedBuiltInMeters());
+      },
+      (err) => {
+        console.warn('Firestore meter subscription warning:', err.message);
+      }
+    );
+
+    return () => {
+      unsubLocal();
+      unsubCloudMeters();
+    };
+  }, []);
+
+  // Subscribe to Firestore shared Google account & spreadsheet workspace config
+  useEffect(() => {
+    const unsubWorkspace = subscribeSharedWorkspaceConfig(
+      (shared) => {
+        setSharedWorkspace(shared);
+        if (shared) {
+          const merged = applySharedWorkspaceConfigToLocal(shared);
+          setSheetsConfig(merged);
+        }
+      },
+      (err) => {
+        console.warn('Firestore workspace config warning:', err.message);
+      }
+    );
+
+    return () => {
+      unsubWorkspace();
+    };
+  }, []);
+
   // Modal openers
   const handleOpenQuickEntry = (
     category: MeterCategory = 'water_weekly',
@@ -150,28 +226,165 @@ export default function App() {
     };
   }, []);
 
+  // Auto-flush queued sync items whenever an access token or Sheet Bridge URL is ready
+  useEffect(() => {
+    if (
+      accessToken ||
+      (sheetsConfig.autoSyncEnabled &&
+        isValidAppsScriptBridgeUrl(sheetsConfig.appsScriptBridgeUrl || ''))
+    ) {
+      flushPendingSyncQueue(sheetsConfig, accessToken).then((res) => {
+        if (res.synced > 0) {
+          showToast(`Synced ${res.synced} queued reading(s) to Google Sheets`);
+        }
+      });
+    }
+  }, [accessToken, sheetsConfig]);
+
+  const isOwner = isCurrentAuthOwner(currentUser);
+  const isWorkspaceGoogleLinked = Boolean(
+    currentUser || sharedWorkspace?.isGoogleLinked
+  );
+
+  const persistOwnerLinkToCloud = async (
+    user: AppUser,
+    configOverride?: GoogleSheetsConfig
+  ) => {
+    if (!isCurrentAuthOwner(user)) return;
+    try {
+      const cfg = configOverride || getSheetsConfig();
+      await saveSharedWorkspaceConfigToCloud({
+        isGoogleLinked: true,
+        linkedAccountName: user.displayName || 'Farm Coordinator',
+        linkedAccountPhotoUrl: user.photoURL || undefined,
+        linkedAt: sharedWorkspace?.linkedAt || Date.now(),
+        linkedEmail: user.email,
+        sheetsConfig: cfg,
+      });
+    } catch (err) {
+      console.warn('Failed to persist shared Google link to Firestore:', err);
+    }
+  };
+
+  const handleOwnerSignIn = () => {
+    triggerGoogleSignIn(
+      async (user, token) => {
+        setCurrentUser(user);
+        setAccessToken(token);
+        const cfg = getSheetsConfig();
+        setSheetsConfig(cfg);
+        await persistOwnerLinkToCloud(user, cfg);
+        showToast(
+          isCurrentAuthOwner(user)
+            ? 'Owner verified and linked across all sessions'
+            : `Signed in as ${user.displayName || user.email || 'Google User'}`
+        );
+      },
+      (err) => {
+        showToast(err.message || 'Google sign-in could not be completed');
+      }
+    );
+  };
+
+  // Dynamic Meter Management (Owner-Managed)
+  const handleOnboardMeter = async (input: {
+    name: string;
+    category: MeterCategory;
+    location: string;
+    meterNumber?: string;
+    notes?: string;
+    targetBaselineConsumption?: number;
+  }) => {
+    const { meter, syncedToCloud } = await onboardNewMeter(input);
+    setActiveMeters(getActiveMetersCatalog());
+    setRemovedBuiltInMeters(getRemovedBuiltInMeters());
+
+    // Register dedicated tab title for newly onboarded meter
+    const currentCfg = getSheetsConfig();
+    const updatedCfg: GoogleSheetsConfig = {
+      ...currentCfg,
+      meterWorksheets: {
+        ...(currentCfg.meterWorksheets || {}),
+        [meter.id]: meter.name,
+      },
+    };
+    saveSheetsConfig(updatedCfg);
+    setSheetsConfig(updatedCfg);
+
+    if (isCurrentAuthOwner(currentUser)) {
+      await persistOwnerLinkToCloud(currentUser!, updatedCfg);
+    }
+
+    showToast(
+      syncedToCloud
+        ? `Onboarded "${meter.name}" across all farm devices`
+        : `Onboarded "${meter.name}" locally`
+    );
+  };
+
+  const handleRemoveMeter = async (meter: MeterDefinition) => {
+    const { syncedToCloud } = await removeMeterFromRegistry(meter);
+    setActiveMeters(getActiveMetersCatalog());
+    setRemovedBuiltInMeters(getRemovedBuiltInMeters());
+    showToast(
+      syncedToCloud
+        ? `Removed "${meter.name}" across all farm devices`
+        : `Removed "${meter.name}" locally`
+    );
+  };
+
+  const handleRestoreMeter = async (meter: MeterDefinition) => {
+    const { syncedToCloud } = await restoreBuiltInMeter(meter);
+    setActiveMeters(getActiveMetersCatalog());
+    setRemovedBuiltInMeters(getRemovedBuiltInMeters());
+    showToast(
+      syncedToCloud
+        ? `Restored "${meter.name}" across all farm devices`
+        : `Restored "${meter.name}" locally`
+    );
+  };
+
   // Background Google Sheets Synchronization helper
   const syncRecordInBackground = async (category: MeterCategory, item: any) => {
     const cfg = getSheetsConfig();
     setSheetsConfig(cfg);
-    if (!cfg.autoSyncEnabled || !cfg.spreadsheetId) {
-      return;
-    }
-    if (!accessToken) {
-      enqueuePendingSync(category, 'upsert', item);
-      showToast('Saved locally. Sign in to Google Sheets tab to sync automatically.');
+    if (!cfg.autoSyncEnabled) {
       return;
     }
 
-    try {
-      const res = await upsertRecordToSheet(category, item, cfg, accessToken);
-      const actionLabel = res.action === 'insert' ? 'Appended to' : 'Updated row in';
-      const targetTab = res.targetSheet || getTargetTabForRecord(category, item, cfg);
-      showToast(`Saved & ${actionLabel} Google Sheet '${targetTab}'`);
-    } catch (err: any) {
-      console.error('Google Sheets background sync failed:', err);
+    if (accessToken && cfg.spreadsheetId) {
+      try {
+        const res = await upsertRecordToSheet(category, item, cfg, accessToken);
+        const actionLabel = res.action === 'insert' ? 'Appended to' : 'Updated row in';
+        const targetTab = res.targetSheet || getTargetTabForRecord(category, item, cfg);
+        showToast(`Saved & ${actionLabel} Google Sheet '${targetTab}'`);
+        return;
+      } catch (err: any) {
+        console.error('Google Sheets background sync failed:', err);
+        enqueuePendingSync(category, 'upsert', item);
+        showToast(`Saved locally. Queued for Sheets sync: ${err.message || 'Connection error'}`);
+        return;
+      }
+    }
+
+    // Fallback for linked staff sessions without an active OAuth token:
+    // Use the Owner-configured Google Apps Script Bridge URL if present.
+    if (isValidAppsScriptBridgeUrl(cfg.appsScriptBridgeUrl || '')) {
+      try {
+        const res = await pushRecordViaAppsScriptBridge(category, item, cfg);
+        showToast(`Saved & synced via Shared Sheet Bridge to '${res.targetSheet}'`);
+        return;
+      } catch (err: any) {
+        console.error('Shared Sheet Bridge sync failed:', err);
+        enqueuePendingSync(category, 'upsert', item);
+        showToast(`Saved locally. Queued for Sheet sync (${err.message || 'Bridge error'})`);
+        return;
+      }
+    }
+
+    if (cfg.spreadsheetId) {
       enqueuePendingSync(category, 'upsert', item);
-      showToast(`Saved locally. Queued for Sheets sync: ${err.message || 'Connection error'}`);
+      showToast('Saved locally & queued for linked Google Sheet sync.');
     }
   };
 
@@ -283,8 +496,9 @@ export default function App() {
         onOpenQuickEntry={() => handleOpenQuickEntry('water_weekly')}
         isDark={isDark}
         onToggleDark={() => setIsDark(!isDark)}
-        isSheetsConnected={Boolean(currentUser && sheetsConfig.spreadsheetId)}
+        isSheetsConnected={Boolean(isWorkspaceGoogleLinked && sheetsConfig.spreadsheetId)}
         isAutoSyncEnabled={sheetsConfig.autoSyncEnabled}
+        meterCount={activeMeters.length}
       />
 
       {/* Main Container */}
@@ -300,6 +514,7 @@ export default function App() {
           <>
             {activeTab === 'dashboard' && (
               <AnalyticsDashboard
+                meters={activeMeters}
                 weeklyWater={weeklyWater}
                 dailyWater={dailyWater}
                 postpaidPower={postpaidPower}
@@ -312,6 +527,7 @@ export default function App() {
 
             {activeTab === 'water_weekly' && (
               <WaterWeeklySection
+                meters={activeMeters}
                 data={weeklyWater}
                 onAddRow={() => handleOpenQuickEntry('water_weekly')}
                 onDeleteRow={handleDeleteWeekly}
@@ -320,6 +536,7 @@ export default function App() {
 
             {activeTab === 'water_daily_special' && (
               <WaterDailySection
+                meters={activeMeters}
                 data={dailyWater}
                 onAddRow={() => handleOpenQuickEntry('water_daily_special')}
                 onDeleteRow={handleDeleteDaily}
@@ -328,6 +545,7 @@ export default function App() {
 
             {activeTab === 'water_billing' && (
               <WaterBillingSection
+                meters={activeMeters}
                 weeklyWater={weeklyWater}
                 dailyWater={dailyWater}
                 onNotify={showToast}
@@ -336,6 +554,7 @@ export default function App() {
 
             {activeTab === 'electricity_postpaid' && (
               <ElectricityPostpaidSection
+                meters={activeMeters}
                 data={postpaidPower}
                 onAddRow={() => handleOpenQuickEntry('electricity_postpaid')}
                 onDeleteRow={handleDeletePostpaid}
@@ -344,6 +563,7 @@ export default function App() {
 
             {activeTab === 'electricity_prepaid' && (
               <ElectricityPrepaidSection
+                meters={activeMeters}
                 data={prepaidTokens}
                 onAddRow={() => handleOpenQuickEntry('electricity_prepaid')}
                 onDeleteRow={handleDeletePrepaid}
@@ -352,6 +572,14 @@ export default function App() {
 
             {activeTab === 'meter_registry' && (
               <MeterRegistryManager
+                meters={activeMeters}
+                removedBuiltInMeters={removedBuiltInMeters}
+                isOwner={isOwner}
+                currentUser={currentUser}
+                onSignInAsOwner={handleOwnerSignIn}
+                onOnboardMeter={handleOnboardMeter}
+                onRemoveMeter={handleRemoveMeter}
+                onRestoreMeter={handleRestoreMeter}
                 weeklyWater={weeklyWater}
                 dailyWater={dailyWater}
                 postpaidPower={postpaidPower}
@@ -364,14 +592,21 @@ export default function App() {
               <GoogleSheetsSettings
                 currentUser={currentUser}
                 accessToken={accessToken}
-                onAuthSuccess={(user, token) => {
+                sharedWorkspace={sharedWorkspace}
+                meters={activeMeters}
+                onAuthSuccess={async (user, token) => {
                   setCurrentUser(user);
                   setAccessToken(token);
-                  setSheetsConfig(getSheetsConfig());
+                  const latestCfg = getSheetsConfig();
+                  setSheetsConfig(latestCfg);
+                  await persistOwnerLinkToCloud(user, latestCfg);
                 }}
                 onSignOut={() => {
                   setCurrentUser(null);
                   setAccessToken(null);
+                  setSheetsConfig(getSheetsConfig());
+                }}
+                onWorkspaceConfigUpdated={() => {
                   setSheetsConfig(getSheetsConfig());
                 }}
                 weeklyWater={weeklyWater}
@@ -395,6 +630,7 @@ export default function App() {
       {/* Modal for Reading Entry */}
       <ReadingEntryModal
         isOpen={isModalOpen}
+        meters={activeMeters}
         initialCategory={modalCategory}
         initialMeterId={modalMeterId}
         allWeekly={weeklyWater}

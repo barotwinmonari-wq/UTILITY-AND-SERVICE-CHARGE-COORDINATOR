@@ -5,7 +5,8 @@ import {
   ElectricityPrepaidToken,
   AnomalyAlert,
 } from '../types';
-import { METERS_CATALOG, DEFAULT_WATER_RATE_PER_M3 } from '../data/meterCatalog';
+import { DEFAULT_WATER_RATE_PER_M3 } from '../data/meterCatalog';
+import { getActiveMeterById, getActiveMetersCatalog } from './meterRegistry';
 
 export function formatKsh(amount: number): string {
   return new Intl.NumberFormat('en-KE', {
@@ -41,7 +42,7 @@ export function detectAnomalies(
   }
 
   weeklyByMeter.forEach((readings, meterId) => {
-    const meter = METERS_CATALOG.find((m) => m.id === meterId);
+    const meter = getActiveMeterById(meterId);
     if (!meter) return;
     const sorted = [...readings].sort((a, b) => a.date.localeCompare(b.date));
 
@@ -78,7 +79,7 @@ export function detectAnomalies(
   }
 
   dailyByMeter.forEach((readings, meterId) => {
-    const meter = METERS_CATALOG.find((m) => m.id === meterId);
+    const meter = getActiveMeterById(meterId);
     if (!meter) return;
     const sorted = [...readings].sort((a, b) => a.date.localeCompare(b.date));
     const avg =
@@ -113,7 +114,7 @@ export function detectAnomalies(
   }
 
   postpaidByMeter.forEach((readings, meterId) => {
-    const meter = METERS_CATALOG.find((m) => m.id === meterId);
+    const meter = getActiveMeterById(meterId);
     if (!meter) return;
     const sorted = [...readings].sort((a, b) => a.date.localeCompare(b.date));
     const avg =
@@ -405,7 +406,7 @@ export function computeMonthlyBillingSummary(
 
   const waterMetersSummary: MonthlyWaterMeterSummary[] = [];
   // Include all catalog weekly water meters
-  const weeklyMeters = METERS_CATALOG.filter((m) => m.category === 'water_weekly');
+  const weeklyMeters = getActiveMetersCatalog().filter((m) => m.category === 'water_weekly');
   weeklyMeters.forEach((meter) => {
     const data = waterMeterGroups.get(meter.id) || { totalM3: 0, count: 0 };
     const estCost = data.totalM3 * DEFAULT_WATER_RATE_PER_M3;
@@ -449,7 +450,7 @@ export function computeMonthlyBillingSummary(
   });
 
   const prepaidMetersSummary: MonthlyPrepaidMeterSummary[] = [];
-  const prepaidMetersCatalog = METERS_CATALOG.filter((m) => m.category === 'electricity_prepaid');
+  const prepaidMetersCatalog = getActiveMetersCatalog().filter((m) => m.category === 'electricity_prepaid');
   prepaidMetersCatalog.forEach((meter) => {
     const data = tokenMeterGroups.get(meter.id) || { units: 0, gross: 0, net: 0, count: 0 };
     const effectiveRate = data.units > 0 ? data.gross / data.units : 0;

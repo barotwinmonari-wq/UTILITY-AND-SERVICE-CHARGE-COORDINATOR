@@ -25,8 +25,10 @@ import {
   ElectricityPostpaidReading,
   ElectricityPrepaidToken,
   MeterCategory,
+  MeterDefinition,
 } from '../types';
-import { METERS_CATALOG, DEFAULT_WATER_RATE_PER_M3 } from '../data/meterCatalog';
+import { DEFAULT_WATER_RATE_PER_M3 } from '../data/meterCatalog';
+import { getActiveMetersCatalog } from '../utils/meterRegistry';
 import {
   formatKsh,
   formatNumber,
@@ -38,6 +40,7 @@ import {
 } from '../utils/calculations';
 
 interface AnalyticsDashboardProps {
+  meters?: MeterDefinition[];
   weeklyWater: WaterWeeklyReading[];
   dailyWater: WaterDailyReading[];
   postpaidPower: ElectricityPostpaidReading[];
@@ -48,6 +51,7 @@ interface AnalyticsDashboardProps {
 }
 
 export const AnalyticsDashboard: React.FC<AnalyticsDashboardProps> = ({
+  meters,
   weeklyWater,
   dailyWater,
   postpaidPower,
@@ -56,6 +60,14 @@ export const AnalyticsDashboard: React.FC<AnalyticsDashboardProps> = ({
   onNavigateTab,
   onExportExcel,
 }) => {
+  const activeMeters = meters ?? getActiveMetersCatalog();
+  const waterMetersCount = activeMeters.filter((m) =>
+    m.category.startsWith('water')
+  ).length;
+  const powerMetersCount = activeMeters.filter((m) =>
+    m.category.startsWith('electricity')
+  ).length;
+
   const totals = computeUtilityTotals(
     weeklyWater,
     dailyWater,
@@ -66,15 +78,14 @@ export const AnalyticsDashboard: React.FC<AnalyticsDashboardProps> = ({
   const anomalies = detectAnomalies(weeklyWater, dailyWater, postpaidPower);
 
   // Check Monday schedule compliance (for the most recent Monday)
-  // Let's find latest date in weekly records
   const latestMondayWater = [...weeklyWater].sort((a, b) =>
     b.date.localeCompare(a.date)
   )[0]?.date || '2026-11-02';
 
-  const mondayWaterMeters = METERS_CATALOG.filter(
+  const mondayWaterMeters = activeMeters.filter(
     (m) => m.category === 'water_weekly'
   );
-  const mondayPowerMeters = METERS_CATALOG.filter(
+  const mondayPowerMeters = activeMeters.filter(
     (m) => m.category === 'electricity_postpaid'
   );
 
@@ -141,7 +152,7 @@ export const AnalyticsDashboard: React.FC<AnalyticsDashboardProps> = ({
             Automated Utility Ledger & Consumption Intelligence
           </h1>
           <p className="text-sm text-slate-300 leading-relaxed mb-5">
-            Centralized tracking across 18 operational meters: municipal Kanjo & river weir water extraction, deep borehole pumping, and commercial postpaid/prepaid power distribution.
+            Centralized tracking across {activeMeters.length} operational meters: municipal Kanjo &amp; river weir water extraction, deep borehole pumping, and commercial postpaid/prepaid power distribution.
           </p>
 
           <div className="flex flex-wrap items-center gap-3">
@@ -258,13 +269,13 @@ export const AnalyticsDashboard: React.FC<AnalyticsDashboardProps> = ({
             </span>
           </div>
           <div className="text-2xl font-mono font-extrabold text-slate-900 dark:text-slate-100">
-            18 / 18{' '}
+            {activeMeters.length} / {activeMeters.length}{' '}
             <span className="text-sm font-normal text-slate-500">Active</span>
           </div>
           <div className="text-xs text-slate-500 dark:text-slate-400 mt-2 flex items-center justify-between">
-            <span>8 Water Meters</span>
+            <span>{waterMetersCount} Water Meters</span>
             <span>·</span>
-            <span>10 Power Meters</span>
+            <span>{powerMetersCount} Power Meters</span>
           </div>
           <div className="mt-2 pt-2 border-t border-slate-100 dark:border-slate-800 text-[11px] text-slate-600 dark:text-slate-300 font-medium flex items-center justify-between">
             <span>100% Operational Grid</span>

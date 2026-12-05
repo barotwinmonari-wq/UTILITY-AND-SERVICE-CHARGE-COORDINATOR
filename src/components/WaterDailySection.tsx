@@ -1,18 +1,21 @@
 import React, { useState } from 'react';
-import { WaterDailyReading } from '../types';
+import { MeterDefinition, WaterDailyReading } from '../types';
 import { METERS_CATALOG } from '../data/meterCatalog';
+import { getActiveMetersCatalog } from '../utils/meterRegistry';
 import { SpreadsheetGrid, ColumnDef } from './SpreadsheetGrid';
 import { formatNumber } from '../utils/calculations';
 import { Image, Clock, Sun, Moon } from 'lucide-react';
 import { PhotoViewerModal } from './PhotoViewerModal';
 
 interface WaterDailySectionProps {
+  meters?: MeterDefinition[];
   data: WaterDailyReading[];
   onAddRow: () => void;
   onDeleteRow: (id: string) => void;
 }
 
 export const WaterDailySection: React.FC<WaterDailySectionProps> = ({
+  meters,
   data,
   onAddRow,
   onDeleteRow,
@@ -24,9 +27,12 @@ export const WaterDailySection: React.FC<WaterDailySectionProps> = ({
     subtitle: string;
   } | null>(null);
 
-  const meterMap = new Map(METERS_CATALOG.map((m) => [m.id, m]));
+  const activeMeters = meters ?? getActiveMetersCatalog();
+  const meterMap = new Map(
+    [...METERS_CATALOG, ...activeMeters].map((m) => [m.id, m])
+  );
 
-  const filterOptions = METERS_CATALOG.filter(
+  const filterOptions = activeMeters.filter(
     (m) => m.category === 'water_daily_special'
   ).map((m) => ({
     label: m.name,

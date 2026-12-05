@@ -1,12 +1,14 @@
 import React, { useState } from 'react';
-import { ElectricityPrepaidToken } from '../types';
+import { ElectricityPrepaidToken, MeterDefinition } from '../types';
 import { METERS_CATALOG } from '../data/meterCatalog';
+import { getActiveMetersCatalog } from '../utils/meterRegistry';
 import { SpreadsheetGrid, ColumnDef } from './SpreadsheetGrid';
 import { formatNumber, formatKsh } from '../utils/calculations';
 import { Image, Copy, Check, Receipt } from 'lucide-react';
 import { PhotoViewerModal } from './PhotoViewerModal';
 
 interface ElectricityPrepaidSectionProps {
+  meters?: MeterDefinition[];
   data: ElectricityPrepaidToken[];
   onAddRow: () => void;
   onDeleteRow: (id: string) => void;
@@ -14,7 +16,7 @@ interface ElectricityPrepaidSectionProps {
 
 export const ElectricityPrepaidSection: React.FC<
   ElectricityPrepaidSectionProps
-> = ({ data, onAddRow, onDeleteRow }) => {
+> = ({ meters, data, onAddRow, onDeleteRow }) => {
   const [selectedMeterFilter, setSelectedMeterFilter] = useState('all');
   const [copiedToken, setCopiedToken] = useState<string | null>(null);
   const [photoViewer, setPhotoViewer] = useState<{
@@ -23,12 +25,15 @@ export const ElectricityPrepaidSection: React.FC<
     subtitle: string;
   } | null>(null);
 
-  const meterMap = new Map(METERS_CATALOG.map((m) => [m.id, m]));
+  const activeMeters = meters ?? getActiveMetersCatalog();
+  const meterMap = new Map(
+    [...METERS_CATALOG, ...activeMeters].map((m) => [m.id, m])
+  );
 
-  const filterOptions = METERS_CATALOG.filter(
+  const filterOptions = activeMeters.filter(
     (m) => m.category === 'electricity_prepaid'
   ).map((m) => ({
-    label: `${m.name} (#${m.meterNumber})`,
+    label: `${m.name}${m.meterNumber ? ` (#${m.meterNumber})` : ''}`,
     value: m.id,
   }));
 

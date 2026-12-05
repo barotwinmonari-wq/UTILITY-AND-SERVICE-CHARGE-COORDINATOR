@@ -9,8 +9,10 @@ import {
   MeterCategory,
   MeterDefinition,
   SpreadsheetSyncLayout,
+  SharedWorkspaceLinkState,
 } from '../types';
 import { METERS_CATALOG, DEFAULT_WATER_RATE_PER_M3 } from '../data/meterCatalog';
+import { getActiveMetersCatalog } from './meterRegistry';
 
 export const DEFAULT_SUMMARY_SHEET_NAME = 'Overview Summary';
 
@@ -230,7 +232,9 @@ export function getMeterDefinition(
   fallbackCategory: MeterCategory = 'water_weekly'
 ): MeterDefinition {
   const canonicalId = resolveMeterId(meterId);
-  const found = METERS_CATALOG.find((m) => m.id === canonicalId);
+  const found =
+    getActiveMetersCatalog().find((m) => m.id === canonicalId) ||
+    METERS_CATALOG.find((m) => m.id === canonicalId);
   if (found) return found;
   return {
     id: canonicalId,
@@ -355,6 +359,34 @@ export function saveSheetsConfig(config: GoogleSheetsConfig): void {
       configVersion: CURRENT_SHEETS_CONFIG_VERSION,
     })
   );
+}
+
+export function applySharedWorkspaceConfigToLocal(
+  shared: SharedWorkspaceLinkState
+): GoogleSheetsConfig {
+  const current = getSheetsConfig();
+  const next: GoogleSheetsConfig = {
+    ...current,
+    configVersion: CURRENT_SHEETS_CONFIG_VERSION,
+    spreadsheetId: shared.spreadsheetId || '',
+    spreadsheetUrl: shared.spreadsheetUrl || '',
+    spreadsheetTitle: shared.spreadsheetTitle || '',
+    autoSyncEnabled: shared.autoSyncEnabled ?? true,
+    syncLayout: shared.syncLayout || 'per_meter_tabs',
+    summarySheetName: shared.summarySheetName || DEFAULT_SUMMARY_SHEET_NAME,
+    includeEmptyMeters: shared.includeEmptyMeters ?? true,
+    worksheets: {
+      ...DEFAULT_SHEETS_CONFIG.worksheets,
+      ...(shared.worksheets || {}),
+    },
+    meterWorksheets: {
+      ...DEFAULT_METER_TAB_TITLES,
+      ...(shared.meterWorksheets || {}),
+    },
+    appsScriptBridgeUrl: shared.appsScriptBridgeUrl || '',
+  };
+  saveSheetsConfig(next);
+  return next;
 }
 
 export function getSyncLogs(): SyncLogEntry[] {
@@ -483,8 +515,8 @@ export function buildMeterTableGroups(
   postpaidPower.forEach((r) => pushToBucket('electricity_postpaid', r));
   prepaidTokens.forEach((r) => pushToBucket('electricity_prepaid', r));
 
-  // Preserve catalog order first, then any custom meters found in data
-  const orderedIds: string[] = METERS_CATALOG.map((m) => m.id);
+  // Preserve active catalog order first, then any custom meters found in data
+  const orderedIds: string[] = getActiveMetersCatalog().map((m) => m.id);
   for (const key of bucketMap.keys()) {
     if (!orderedIds.includes(key)) {
       orderedIds.push(key);
@@ -2535,4 +2567,148 @@ export async function pushAllLocalRecordsToSheet(
     tablesSynced,
     durationSeconds: elapsedSeconds,
   };
+}
+
+export function isValidAppsScriptBridgeUrl(rawUrl: string): boolean {
+  const trimmed = rawUrl.trim();
+  if (!trimmed) return false;
+  try {
+    const parsed = new URL(trimmed);
+    return (
+      parsed.protocol === 'https:' &&
+      (parsed.hostname === 'script.google.com' ||
+        parsed.hostname === 'script.googleusercontent.com')
+    );
+  } catch {
+    return false;
+  }
+}
+
+export const APPS_SCRIPT_BRIDGE_TEMPLATE = `function doPost(e) {
+  try {
+    var payload = JSON.parse(e.postData.contents);
+    var ss = SpreadsheetApp.getActiveSpreadsheet();
+    var sheetName = payload.sheetTitle || 'Sheet1';
+    var sheet = ss.getSheetByName(sheetName);
+    if (!sheet) {
+      sheet = ss.insertSheet(sheetName);
+    }
+    if (payload.headers && sheet.getLastRow() === 0) {
+      sheet.appendRow(payload.headers);
+    }
+    if (payload.rowValues && payload.recordId) {
+      var lastRow = sheet.getLastRow();
+      var updated = false;
+      if (lastRow > 0) {
+        var ids = sheet.getRange(1, 1, lastRow, 1).getValues();
+        for (var i = 0; i < ids.length; i++) {
+          if (String(ids[i][0]).trim() === String(payload.recordId).trim()) {
+            sheet.getRange(i + 1, 1, 1, payload.rowValues.length).setValues([payload.rowValues]);
+            updated = true;
+            break;
+          }
+        }
+      }
+      if (!updated) {
+        sheet.appendRow(payload.rowValues);
+      }
+    }
+    return ContentService
+      .createTextOutput(JSON.stringify({ ok: true }))
+      .setMimeType(ContentService.MimeType.JSON);
+  } catch (err) {
+    return ContentService
+      .createTextOutput(JSON.stringify({ ok: false, error: String(err) }))
+      .setMimeType(ContentService.MimeType.JSON);
+  }
+}`;
+
+/**
+ * Upserts a single record via the Owner's deployed Google Apps Script Web App bridge,
+ * enabling automatic syncing from any browser without requiring staff to sign into Google.
+ */
+export async function pushRecordViaAppsScriptBridge(
+  category: MeterCategory,
+  record: any,
+  config: GoogleSheetsConfig
+): Promise<{ action: 'insert' | 'update'; targetSheet: string }> {
+  const bridgeUrl = (config.appsScriptBridgeUrl || '').trim();
+  if (!isValidAppsScriptBridgeUrl(bridgeUrl)) {
+    throw new Error('Invalid Google Apps Script Web App URL');
+  }
+
+  const layout: SpreadsheetSyncLayout = config.syncLayout || 'per_meter_tabs';
+  const usePerMeterTab = layout === 'per_meter_tabs' && Boolean(record?.meterId);
+  const sheetTitle = usePerMeterTab
+    ? getMeterTabTitle(record.meterId, config, category)
+    : config.worksheets[category] || 'Sheet1';
+  const meter = getMeterDefinition(record.meterId || category, category);
+
+  const headers = usePerMeterTab
+    ? PER_METER_HEADERS[category]
+    : HEADERS_MAPPING[category];
+  const rowValues = usePerMeterTab
+    ? recordToPerMeterRowValues(category, record)
+    : recordToRowValues(category, record);
+
+  const res = await fetch(bridgeUrl, {
+    method: 'POST',
+    headers: {
+      'Content-Type': 'text/plain;charset=utf-8',
+    },
+    body: JSON.stringify({
+      action: 'upsert',
+      sheetTitle,
+      headers,
+      recordId: record.id,
+      rowValues,
+    }),
+  });
+
+  if (!res.ok) {
+    throw new Error(`Sheet Bridge HTTP ${res.status}`);
+  }
+
+  addSyncLog({
+    category,
+    action: 'insert',
+    recordId: record.id,
+    meterName: meter.name,
+    status: 'success',
+    details: `Synced via Shared Sheet Bridge to '${sheetTitle}' (ID: ${record.id})`,
+    targetSheet: sheetTitle,
+  });
+
+  return { action: 'insert', targetSheet: sheetTitle };
+}
+
+export async function flushPendingSyncQueue(
+  config: GoogleSheetsConfig,
+  token: string | null
+): Promise<{ synced: number; remaining: number }> {
+  const queue = getPendingQueue();
+  if (queue.length === 0) return { synced: 0, remaining: 0 };
+
+  const canUseOAuth = Boolean(token && config.spreadsheetId);
+  const canUseBridge = isValidAppsScriptBridgeUrl(config.appsScriptBridgeUrl || '');
+  if (!canUseOAuth && !canUseBridge) {
+    return { synced: 0, remaining: queue.length };
+  }
+
+  let synced = 0;
+  for (const item of queue) {
+    try {
+      if (canUseOAuth && token) {
+        await upsertRecordToSheet(item.category, item.record, config, token);
+      } else if (canUseBridge) {
+        await pushRecordViaAppsScriptBridge(item.category, item.record, config);
+      }
+      removePendingSync(item.id);
+      synced += 1;
+    } catch (err) {
+      console.warn('Failed to flush pending sync item:', item.id, err);
+    }
+  }
+
+  return { synced, remaining: getPendingQueue().length };
 }

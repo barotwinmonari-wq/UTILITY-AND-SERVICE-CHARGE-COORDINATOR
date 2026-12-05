@@ -7,10 +7,10 @@ import {
   WaterWeeklyReading,
 } from '../types';
 import {
-  METERS_CATALOG,
   TTA_WATER_METER_ID,
   WATER_BILLING_RATE_KSH,
 } from '../data/meterCatalog';
+import { getActiveMeterById, getActiveMetersCatalog } from './meterRegistry';
 
 export const MONTH_NAMES = [
   'January',
@@ -52,7 +52,7 @@ export function normalizeWaterMeterId(meterId: string): string {
 }
 
 export function getAllWaterMeters(): MeterDefinition[] {
-  return METERS_CATALOG.filter(
+  return getActiveMetersCatalog().filter(
     (m) => m.category === 'water_weekly' || m.category === 'water_daily_special'
   );
 }
@@ -154,7 +154,7 @@ export function resolveReadingsForPeriod(
   dailyWater: WaterDailyReading[]
 ): PeriodResolutionResult {
   const normalizedId = normalizeWaterMeterId(meterId);
-  const meter = METERS_CATALOG.find((m) => m.id === normalizedId);
+  const meter = getActiveMeterById(normalizedId);
 
   if (!meter) {
     return {
@@ -376,7 +376,7 @@ export function buildWaterInvoice(params: {
   issueDate?: string;
 }): WaterBillingInvoice {
   const normalizedId = normalizeWaterMeterId(params.meterId);
-  const meter = METERS_CATALOG.find((m) => m.id === normalizedId);
+  const meter = getActiveMeterById(normalizedId);
   const rate =
     params.ratePerM3Ksh !== undefined && !Number.isNaN(params.ratePerM3Ksh)
       ? params.ratePerM3Ksh

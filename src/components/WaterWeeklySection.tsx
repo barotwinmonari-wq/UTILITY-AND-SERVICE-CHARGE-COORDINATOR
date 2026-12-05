@@ -1,18 +1,21 @@
 import React, { useState } from 'react';
-import { WaterWeeklyReading } from '../types';
-import { METERS_CATALOG, DEFAULT_WATER_RATE_PER_M3 } from '../data/meterCatalog';
+import { MeterDefinition, WaterWeeklyReading } from '../types';
+import { DEFAULT_WATER_RATE_PER_M3, METERS_CATALOG } from '../data/meterCatalog';
+import { getActiveMetersCatalog } from '../utils/meterRegistry';
 import { SpreadsheetGrid, ColumnDef } from './SpreadsheetGrid';
 import { formatNumber, formatKsh } from '../utils/calculations';
 import { Image, AlertTriangle } from 'lucide-react';
 import { PhotoViewerModal } from './PhotoViewerModal';
 
 interface WaterWeeklySectionProps {
+  meters?: MeterDefinition[];
   data: WaterWeeklyReading[];
   onAddRow: () => void;
   onDeleteRow: (id: string) => void;
 }
 
 export const WaterWeeklySection: React.FC<WaterWeeklySectionProps> = ({
+  meters,
   data,
   onAddRow,
   onDeleteRow,
@@ -24,9 +27,12 @@ export const WaterWeeklySection: React.FC<WaterWeeklySectionProps> = ({
     subtitle: string;
   } | null>(null);
 
-  const meterMap = new Map(METERS_CATALOG.map((m) => [m.id, m]));
+  const activeMeters = meters ?? getActiveMetersCatalog();
+  const meterMap = new Map(
+    [...METERS_CATALOG, ...activeMeters].map((m) => [m.id, m])
+  );
 
-  const filterOptions = METERS_CATALOG.filter(
+  const filterOptions = activeMeters.filter(
     (m) => m.category === 'water_weekly'
   ).map((m) => ({
     label: m.name,

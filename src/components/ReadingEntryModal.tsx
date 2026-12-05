@@ -11,19 +11,21 @@ import {
 } from 'lucide-react';
 import {
   MeterCategory,
+  MeterDefinition,
   WaterWeeklyReading,
   WaterDailyReading,
   ElectricityPostpaidReading,
   ElectricityPrepaidToken,
 } from '../types';
 import {
-  METERS_CATALOG,
   DEFAULT_POSTPAID_TARIFF_KSH,
 } from '../data/meterCatalog';
+import { getActiveMetersCatalog } from '../utils/meterRegistry';
 import { findLastReadingForMeter } from '../utils/storage';
 
 interface ReadingEntryModalProps {
   isOpen: boolean;
+  meters?: MeterDefinition[];
   initialCategory?: MeterCategory;
   initialMeterId?: string;
   allWeekly: WaterWeeklyReading[];
@@ -39,6 +41,7 @@ interface ReadingEntryModalProps {
 
 export const ReadingEntryModal: React.FC<ReadingEntryModalProps> = ({
   isOpen,
+  meters,
   initialCategory = 'water_weekly',
   initialMeterId,
   allWeekly,
@@ -50,6 +53,7 @@ export const ReadingEntryModal: React.FC<ReadingEntryModalProps> = ({
   onSavePrepaid,
   onClose,
 }) => {
+  const activeMeters = meters ?? getActiveMetersCatalog();
   const [category, setCategory] = useState<MeterCategory>(initialCategory);
   const [meterId, setMeterId] = useState<string>('');
   const [date, setDate] = useState<string>(
@@ -91,7 +95,7 @@ export const ReadingEntryModal: React.FC<ReadingEntryModalProps> = ({
   useEffect(() => {
     if (isOpen) {
       setCategory(initialCategory);
-      const availableMeters = METERS_CATALOG.filter(
+      const availableMeters = activeMeters.filter(
         (m) => m.category === initialCategory
       );
       const selectedId =
@@ -145,10 +149,8 @@ export const ReadingEntryModal: React.FC<ReadingEntryModalProps> = ({
   // When category changes, set valid meterId
   const handleCategoryChange = (cat: MeterCategory) => {
     setCategory(cat);
-    const catMeters = METERS_CATALOG.filter((m) => m.category === cat);
-    if (catMeters.length > 0) {
-      setMeterId(catMeters[0].id);
-    }
+    const catMeters = activeMeters.filter((m) => m.category === cat);
+    setMeterId(catMeters.length > 0 ? catMeters[0].id : '');
   };
 
   // Live calculations
@@ -187,7 +189,7 @@ export const ReadingEntryModal: React.FC<ReadingEntryModalProps> = ({
     if (!file) return;
 
     if (file.size > 5 * 1024 * 1024) {
-      alert('File size exceeds 5MB limit. Please choose a smaller image.');
+      setValidationError('File size exceeds 5MB limit. Please choose a smaller image.');
       return;
     }
 
@@ -307,7 +309,7 @@ export const ReadingEntryModal: React.FC<ReadingEntryModalProps> = ({
 
   if (!isOpen) return null;
 
-  const currentMeter = METERS_CATALOG.find((m) => m.id === meterId);
+  const currentMeter = activeMeters.find((m) => m.id === meterId);
 
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/80 backdrop-blur-sm p-2 sm:p-4 overflow-hidden">
@@ -406,7 +408,7 @@ export const ReadingEntryModal: React.FC<ReadingEntryModalProps> = ({
                 className="w-full px-3 py-2 text-sm bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-lg text-slate-900 dark:text-slate-100 focus:outline-hidden focus:ring-2 focus:ring-emerald-500 font-medium"
                 required
               >
-                {METERS_CATALOG.filter((m) => m.category === category).map(
+                {activeMeters.filter((m) => m.category === category).map(
                   (m) => (
                     <option key={m.id} value={m.id}>
                       {m.name} {m.meterNumber ? `(#${m.meterNumber})` : ''}

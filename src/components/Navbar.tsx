@@ -33,16 +33,19 @@ interface NavbarProps {
   onToggleDark: () => void;
   isSheetsConnected?: boolean;
   isAutoSyncEnabled?: boolean;
+  meterCount?: number;
 }
 
-const NAV_ITEMS: { id: NavTab; label: string; shortLabel: string; icon?: React.ReactNode }[] = [
+const getNavItems = (
+  meterCount: number
+): { id: NavTab; label: string; shortLabel: string; icon?: React.ReactNode }[] => [
   { id: 'dashboard', label: 'Dashboard', shortLabel: 'Dashboard', icon: <LayoutDashboard className="w-3.5 h-3.5" /> },
   { id: 'water_weekly', label: 'Water Weekly', shortLabel: 'Weekly Water', icon: <Droplet className="w-3.5 h-3.5 text-cyan-600" /> },
   { id: 'water_daily_special', label: 'Daily Water (TTA/WRA)', shortLabel: 'Daily TTA', icon: <Droplet className="w-3.5 h-3.5 text-teal-600" /> },
   { id: 'water_billing', label: 'Water Billing', shortLabel: 'Billing', icon: <Receipt className="w-3.5 h-3.5 text-emerald-600" /> },
   { id: 'electricity_postpaid', label: 'Postpaid Power', shortLabel: 'Postpaid', icon: <Zap className="w-3.5 h-3.5 text-purple-600" /> },
   { id: 'electricity_prepaid', label: 'Prepaid Tokens', shortLabel: 'Prepaid', icon: <Zap className="w-3.5 h-3.5 text-amber-600" /> },
-  { id: 'meter_registry', label: '18-Meter Registry', shortLabel: '18 Meters', icon: <Building2 className="w-3.5 h-3.5 text-slate-600" /> },
+  { id: 'meter_registry', label: `${meterCount}-Meter Registry`, shortLabel: `${meterCount} Meters`, icon: <Building2 className="w-3.5 h-3.5 text-slate-600" /> },
   { id: 'google_sheets', label: 'Google Sheets Sync', shortLabel: 'Sheets Sync', icon: <FileSpreadsheet className="w-3.5 h-3.5 text-emerald-600" /> },
 ];
 
@@ -55,8 +58,10 @@ export const Navbar: React.FC<NavbarProps> = ({
   onToggleDark,
   isSheetsConnected = false,
   isAutoSyncEnabled = true,
+  meterCount = 18,
 }) => {
   const [isMobileMenuOpen, setIsMobileMenuOpen] = useState(false);
+  const navItems = getNavItems(meterCount);
 
   const handleSelectTab = (tab: NavTab) => {
     onTabChange(tab);
@@ -84,7 +89,7 @@ export const Navbar: React.FC<NavbarProps> = ({
 
           {/* Zone 2: Desktop Navigation Links (Full on XL, Compact on LG) */}
           <nav className="hidden lg:flex items-center gap-2 xl:gap-4 text-xs font-semibold text-slate-600 dark:text-slate-400">
-            {NAV_ITEMS.map((item) => {
+            {navItems.map((item) => {
               const isActive = activeTab === item.id;
               return (
                 <button
@@ -178,7 +183,7 @@ export const Navbar: React.FC<NavbarProps> = ({
               System Navigation (All Sections)
             </div>
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-1.5">
-              {NAV_ITEMS.map((item) => {
+              {navItems.map((item) => {
                 const isActive = activeTab === item.id;
                 return (
                   <button
@@ -226,7 +231,7 @@ export const Navbar: React.FC<NavbarProps> = ({
         {/* Secondary horizontal quick tab scrollbar for mobile/tablet */}
         {!isMobileMenuOpen && (
           <div className="flex lg:hidden overflow-x-auto py-2 gap-1.5 border-t border-slate-100 dark:border-slate-800/60 no-scrollbar">
-            {NAV_ITEMS.map((item) => (
+            {navItems.map((item) => (
               <button
                 key={item.id}
                 onClick={() => handleSelectTab(item.id)}

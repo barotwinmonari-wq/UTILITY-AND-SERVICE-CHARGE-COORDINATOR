@@ -167,11 +167,11 @@ export async function fetchGoogleUserProfile(
  * Initialize auth listener on application startup.
  */
 export const initAuth = (
-  onAuthSuccess?: (user: AppUser, token: string) => void,
+  onAuthSuccess?: (user: AppUser, token: string | null) => void,
   onAuthFailure?: () => void
 ) => {
   const listener = (user: AppUser | null, token: string | null) => {
-    if (user && token) {
+    if (user) {
       if (onAuthSuccess) onAuthSuccess(user, token);
     } else {
       if (onAuthFailure) onAuthFailure();
@@ -180,28 +180,22 @@ export const initAuth = (
   authStateListeners.push(listener);
 
   // Immediately notify if an active in-memory session exists
-  if (cachedAppUser && cachedAccessToken && isAccessTokenValid()) {
-    listener(cachedAppUser, cachedAccessToken);
+  if (cachedAppUser) {
+    listener(cachedAppUser, isAccessTokenValid() ? cachedAccessToken : null);
   }
 
-  // Sync with Firebase Auth state and clear cached token on sign-out
+  // Sync with Firebase Auth state and keep account connected across reloads until Disconnect
   const fbUnsub = onAuthStateChanged(auth, (fbUser) => {
     if (isSigningIn) return;
     if (fbUser) {
-      if (cachedAccessToken && isAccessTokenValid()) {
-        const appUser: AppUser = {
-          uid: fbUser.uid,
-          email: fbUser.email,
-          displayName: fbUser.displayName,
-          photoURL: fbUser.photoURL,
-        };
-        notifyAuthListeners(appUser, cachedAccessToken);
-      } else {
-        // Signed into Firebase previously, but no active in-memory Sheets access token
-        cachedAccessToken = null;
-        tokenExpiresAt = 0;
-        if (onAuthFailure) onAuthFailure();
-      }
+      const appUser: AppUser = {
+        uid: fbUser.uid,
+        email: fbUser.email,
+        displayName: fbUser.displayName,
+        photoURL: fbUser.photoURL,
+      };
+      const validToken = isAccessTokenValid() ? cachedAccessToken : null;
+      notifyAuthListeners(appUser, validToken);
     } else if (!cachedAccessToken) {
       cachedAppUser = null;
       tokenExpiresAt = 0;

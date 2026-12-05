@@ -1,0 +1,243 @@
+{
+  "entities": {
+    "WorkspaceConfig": {
+      "title": "WorkspaceConfig",
+      "description": "Shared non-PII Google Workspace link status, linked Google Spreadsheet metadata, tab mappings, and Apps Script bridge configuration persisted across all browsers and users.",
+      "type": "object",
+      "properties": {
+        "isGoogleLinked": {
+          "type": "boolean",
+          "description": "Whether the system is currently linked to the owner's Google Account."
+        },
+        "linkedAccountName": {
+          "type": "string",
+          "maxLength": 120,
+          "description": "Display label of the linked Google Account (non-PII)."
+        },
+        "linkedAccountPhotoUrl": {
+          "type": "string",
+          "maxLength": 500,
+          "description": "Avatar URL for the linked Google Account."
+        },
+        "linkedAt": {
+          "type": "number",
+          "description": "Epoch milliseconds when the Google Account was linked."
+        },
+        "spreadsheetId": {
+          "type": "string",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_-]*$",
+          "description": "Linked Google Spreadsheet ID."
+        },
+        "spreadsheetUrl": {
+          "type": "string",
+          "maxLength": 500,
+          "description": "Linked Google Spreadsheet URL."
+        },
+        "spreadsheetTitle": {
+          "type": "string",
+          "maxLength": 160,
+          "description": "Title of the linked Google Spreadsheet."
+        },
+        "autoSyncEnabled": {
+          "type": "boolean",
+          "description": "Whether automatic syncing to the linked spreadsheet is enabled."
+        },
+        "syncLayout": {
+          "type": "string",
+          "enum": ["per_meter_tabs", "category_stacked_tables", "category_tabs"],
+          "description": "Worksheet organization layout mode."
+        },
+        "summarySheetName": {
+          "type": "string",
+          "maxLength": 100,
+          "description": "Summary worksheet tab name."
+        },
+        "includeEmptyMeters": {
+          "type": "boolean",
+          "description": "Whether to include empty meters in sync overview."
+        },
+        "worksheets": {
+          "type": "object",
+          "description": "Category worksheet tab name mapping."
+        },
+        "meterWorksheets": {
+          "type": "object",
+          "description": "Per-meter worksheet tab name mapping."
+        },
+        "appsScriptBridgeUrl": {
+          "type": "string",
+          "maxLength": 500,
+          "description": "Optional Google Apps Script Web App URL for cross-browser sheet syncing."
+        },
+        "updatedByUid": {
+          "type": "string",
+          "maxLength": 128,
+          "description": "UID of the owner who last updated workspace config."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp of the last update."
+        }
+      },
+      "required": [
+        "isGoogleLinked",
+        "autoSyncEnabled",
+        "syncLayout",
+        "updatedByUid",
+        "updatedAt"
+      ]
+    },
+    "WorkspaceOwnerPrivate": {
+      "title": "WorkspaceOwnerPrivate",
+      "description": "Owner-restricted workspace metadata containing PII such as linked account email address.",
+      "type": "object",
+      "properties": {
+        "linkedEmail": {
+          "type": "string",
+          "maxLength": 160,
+          "description": "Email address of the linked Google Workspace owner."
+        },
+        "updatedByUid": {
+          "type": "string",
+          "maxLength": 128,
+          "description": "Owner UID."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp."
+        }
+      },
+      "required": ["linkedEmail", "updatedByUid", "updatedAt"]
+    },
+    "MeterRegistryItem": {
+      "title": "MeterRegistryItem",
+      "description": "Dynamic utility meter entry (custom onboarded meter or removal override for a default catalog meter).",
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_-]+$",
+          "description": "Canonical meter identifier."
+        },
+        "name": {
+          "type": "string",
+          "maxLength": 120,
+          "description": "Human-readable meter name."
+        },
+        "category": {
+          "type": "string",
+          "enum": [
+            "water_weekly",
+            "water_daily_special",
+            "electricity_postpaid",
+            "electricity_prepaid"
+          ],
+          "description": "Utility meter category."
+        },
+        "meterNumber": {
+          "type": "string",
+          "maxLength": 64,
+          "description": "Optional hardware serial or KPLC meter number."
+        },
+        "location": {
+          "type": "string",
+          "maxLength": 160,
+          "description": "Physical station or farm sector location."
+        },
+        "unit": {
+          "type": "string",
+          "enum": ["m³", "kWh"],
+          "description": "Measurement unit."
+        },
+        "schedule": {
+          "type": "string",
+          "enum": ["Monday Weekly", "Daily (Day/Night)", "On Token Purchase"],
+          "description": "Reading collection schedule."
+        },
+        "notes": {
+          "type": "string",
+          "maxLength": 300,
+          "description": "Optional operational notes."
+        },
+        "targetBaselineConsumption": {
+          "type": "number",
+          "description": "Optional expected periodic consumption baseline."
+        },
+        "isRemoved": {
+          "type": "boolean",
+          "description": "True when the owner removed/deactivated this meter."
+        },
+        "isBuiltInOverride": {
+          "type": "boolean",
+          "description": "True if this record overrides or removes a built-in default catalog meter."
+        },
+        "createdByUid": {
+          "type": "string",
+          "maxLength": 128,
+          "description": "Owner UID who created the record."
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server creation timestamp."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server update timestamp."
+        }
+      },
+      "required": [
+        "id",
+        "name",
+        "category",
+        "location",
+        "unit",
+        "schedule",
+        "isRemoved",
+        "isBuiltInOverride",
+        "createdByUid",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "AdminUser": {
+      "title": "AdminUser",
+      "description": "Authorized farm system admin entry.",
+      "type": "object",
+      "properties": {
+        "uid": {
+          "type": "string",
+          "maxLength": 128
+        },
+        "role": {
+          "type": "string",
+          "enum": ["owner", "admin"]
+        }
+      },
+      "required": ["uid", "role"]
+    }
+  },
+  "firestore": {
+    "/workspace/config": {
+      "schema": { "$ref": "#/entities/WorkspaceConfig" },
+      "description": "Shared non-PII workspace link and spreadsheet configuration."
+    },
+    "/workspace/owner_private": {
+      "schema": { "$ref": "#/entities/WorkspaceOwnerPrivate" },
+      "description": "Owner-restricted PII metadata for linked Google Account email."
+    },
+    "/meters/{meterId}": {
+      "schema": { "$ref": "#/entities/MeterRegistryItem" },
+      "description": "Owner-onboarded custom meters and removed built-in meter tombstones."
+    },
+    "/admins/{uid}": {
+      "schema": { "$ref": "#/entities/AdminUser" },
+      "description": "Admin role lookup collection."
+    }
+  }
+}

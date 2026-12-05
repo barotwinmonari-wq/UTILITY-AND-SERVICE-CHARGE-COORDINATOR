@@ -9,6 +9,8 @@ import {
   ElectricityPrepaidToken,
   AppUser,
   SpreadsheetSyncLayout,
+  MeterDefinition,
+  SharedWorkspaceLinkState,
 } from '../types';
 import {
   parseSpreadsheetId,
@@ -23,6 +25,9 @@ import {
   buildMeterTableGroups,
   DEFAULT_METER_TAB_TITLES,
   DEFAULT_SUMMARY_SHEET_NAME,
+  APPS_SCRIPT_BRIDGE_TEMPLATE,
+  isValidAppsScriptBridgeUrl,
+  flushPendingSyncQueue,
 } from '../utils/googleSheetsSync';
 import {
   triggerGoogleSignIn,
@@ -31,6 +36,10 @@ import {
   isRunningInIframe,
   OAUTH_CONFIG_INFO,
 } from '../utils/googleAuth';
+import {
+  isCurrentAuthOwner,
+  saveSharedWorkspaceConfigToCloud,
+} from '../utils/firebaseDb';
 import { GoogleSignInButton } from './GoogleSignInButton';
 import {
   FileSpreadsheet,
@@ -59,13 +68,18 @@ import {
   ChevronUp,
   RotateCcw,
   X,
+  Globe,
+  Terminal,
 } from 'lucide-react';
 
 interface GoogleSheetsSettingsProps {
   currentUser: AppUser | null;
   accessToken: string | null;
-  onAuthSuccess: (user: AppUser, token: string) => void;
+  sharedWorkspace: SharedWorkspaceLinkState | null;
+  meters: MeterDefinition[];
+  onAuthSuccess: (user: AppUser, token: string) => void | Promise<void>;
   onSignOut: () => void;
+  onWorkspaceConfigUpdated?: () => void;
   weeklyWater: WaterWeeklyReading[];
   dailyWater: WaterDailyReading[];
   postpaidPower: ElectricityPostpaidReading[];
@@ -76,8 +90,11 @@ interface GoogleSheetsSettingsProps {
 export const GoogleSheetsSettings: React.FC<GoogleSheetsSettingsProps> = ({
   currentUser,
   accessToken,
+  sharedWorkspace,
+  meters,
   onAuthSuccess,
   onSignOut,
+  onWorkspaceConfigUpdated,
   weeklyWater,
   dailyWater,
   postpaidPower,
@@ -87,10 +104,30 @@ export const GoogleSheetsSettings: React.FC<GoogleSheetsSettingsProps> = ({
   const [sheetInput, setSheetInput] = useState<string>(
     config.spreadsheetUrl || config.spreadsheetId || ''
   );
+  const [bridgeUrlInput, setBridgeUrlInput] = useState<string>(
+    config.appsScriptBridgeUrl || ''
+  );
+  const [showBridgeSetup, setShowBridgeSetup] = useState<boolean>(false);
+  const [bridgeFeedback, setBridgeFeedback] = useState<{
+    type: 'success' | 'error';
+    message: string;
+  } | null>(null);
+  const [copiedBridgeScript, setCopiedBridgeScript] = useState<boolean>(false);
   const [isVerifying, setIsVerifying] = useState<boolean>(false);
   const [availableTabs, setAvailableTabs] = useState<string[]>([]);
   const [verifyError, setVerifyError] = useState<string | null>(null);
   const [verifySuccess, setVerifySuccess] = useState<string | null>(null);
+
+  const isOwner = isCurrentAuthOwner(currentUser);
+  const isGoogleAccountLinked = Boolean(
+    currentUser || sharedWorkspace?.isGoogleLinked
+  );
+  const effectiveAccountName =
+    currentUser?.displayName ||
+    sharedWorkspace?.linkedAccountName ||
+    'Farm Coordinator Google Account';
+  const effectivePhotoUrl =
+    currentUser?.photoURL || sharedWorkspace?.linkedAccountPhotoUrl || null;
 
   // Sync state
   const [isSyncingAll, setIsSyncingAll] = useState<boolean>(false);
@@ -137,6 +174,49 @@ export const GoogleSheetsSettings: React.FC<GoogleSheetsSettingsProps> = ({
     refreshLogsAndQueue();
   }, []);
 
+  // Keep local state synchronized whenever Firestore sharedWorkspace updates
+  useEffect(() => {
+    if (!sharedWorkspace) return;
+    const latest = getSheetsConfig();
+    setConfig(latest);
+    if (!isChangingSpreadsheet) {
+      setSheetInput(latest.spreadsheetUrl || latest.spreadsheetId || '');
+    }
+    setBridgeUrlInput(latest.appsScriptBridgeUrl || '');
+  }, [sharedWorkspace]);
+
+  // Helper to persist config locally and push to Firestore when Owner is active
+  const syncConfigEverywhere = async (
+    updatedConfig: GoogleSheetsConfig,
+    options?: { isGoogleLinked?: boolean }
+  ) => {
+    saveSheetsConfig(updatedConfig);
+    setConfig(updatedConfig);
+    onWorkspaceConfigUpdated?.();
+
+    if (isCurrentAuthOwner(currentUser)) {
+      try {
+        await saveSharedWorkspaceConfigToCloud({
+          isGoogleLinked:
+            options?.isGoogleLinked ?? isGoogleAccountLinked,
+          linkedAccountName:
+            currentUser?.displayName ||
+            sharedWorkspace?.linkedAccountName ||
+            'Farm Coordinator',
+          linkedAccountPhotoUrl:
+            currentUser?.photoURL ||
+            sharedWorkspace?.linkedAccountPhotoUrl ||
+            undefined,
+          linkedAt: sharedWorkspace?.linkedAt || Date.now(),
+          linkedEmail: currentUser?.email || undefined,
+          sheetsConfig: updatedConfig,
+        });
+      } catch (err) {
+        console.warn('Cloud workspace sync warning:', err);
+      }
+    }
+  };
+
   // When access token changes, if we have a spreadsheet ID, test metadata
   useEffect(() => {
     if (accessToken && config.spreadsheetId) {
@@ -150,12 +230,16 @@ export const GoogleSheetsSettings: React.FC<GoogleSheetsSettingsProps> = ({
     setLoginError(null);
     setLoginErrorCode(null);
     triggerGoogleSignIn(
-      (user, token) => {
+      async (user, token) => {
         setIsLoggingIn(false);
         setVerifyError(null);
         setPushError(null);
-        onAuthSuccess(user, token);
-        setVerifySuccess('Connected to Google Account with Google Sheets permission');
+        await onAuthSuccess(user, token);
+        setVerifySuccess(
+          isCurrentAuthOwner(user)
+            ? 'Connected & saved globally. Other users will automatically load this linked Google account.'
+            : 'Connected to Google Account with Google Sheets permission'
+        );
         if (config.spreadsheetId) {
           handleVerifySpreadsheet(config.spreadsheetId, false, token);
         } else if (parseSpreadsheetId(sheetInput)) {
@@ -182,7 +266,7 @@ export const GoogleSheetsSettings: React.FC<GoogleSheetsSettingsProps> = ({
       const user = await setManualAccessToken(cleanToken);
       setVerifyError(null);
       setPushError(null);
-      onAuthSuccess(user, cleanToken);
+      await onAuthSuccess(user, cleanToken);
       setVerifySuccess('Connected with Access Token successfully');
       setShowManualToken(false);
       setManualTokenInput('');
@@ -199,8 +283,21 @@ export const GoogleSheetsSettings: React.FC<GoogleSheetsSettingsProps> = ({
     }
   };
 
-  // Handle Google Disconnect - only unlinks when clicked
+  // Handle Google Disconnect - unlinks globally when Owner clicks Disconnect
   const handleDisconnect = async () => {
+    if (isCurrentAuthOwner(currentUser)) {
+      try {
+        await saveSharedWorkspaceConfigToCloud({
+          isGoogleLinked: false,
+          linkedAccountName: sharedWorkspace?.linkedAccountName,
+          linkedAccountPhotoUrl: sharedWorkspace?.linkedAccountPhotoUrl,
+          linkedAt: sharedWorkspace?.linkedAt,
+          sheetsConfig: config,
+        });
+      } catch (err) {
+        console.warn('Failed to clear cloud workspace link:', err);
+      }
+    }
     await googleSignOut();
     onSignOut();
     setVerifySuccess(null);
@@ -209,13 +306,15 @@ export const GoogleSheetsSettings: React.FC<GoogleSheetsSettingsProps> = ({
     setPushError(null);
   };
 
-  // Handle Spreadsheet Disconnect - only unlinks when clicked
-  const handleDisconnectSpreadsheet = () => {
+  // Handle Spreadsheet Disconnect - unlinks globally when Owner clicks Disconnect
+  const handleDisconnectSpreadsheet = async () => {
     const reset = disconnectSpreadsheet();
     setConfig(reset);
     setSheetInput('');
+    setBridgeUrlInput('');
     setIsChangingSpreadsheet(false);
-    setVerifySuccess('Spreadsheet unlinked successfully.');
+    await syncConfigEverywhere(reset);
+    setVerifySuccess('Spreadsheet unlinked across all sessions.');
     setVerifyError(null);
     setPushSuccess(null);
     setPushError(null);
@@ -236,7 +335,7 @@ export const GoogleSheetsSettings: React.FC<GoogleSheetsSettingsProps> = ({
 
     const token = tokenOverride || accessToken;
     if (!token) {
-      if (showFeedback) setVerifyError('Please sign in with Google first to verify access');
+      if (showFeedback) setVerifyError('Please sign in / re-authorize with Google first to verify sheet access');
       return;
     }
 
@@ -256,12 +355,11 @@ export const GoogleSheetsSettings: React.FC<GoogleSheetsSettingsProps> = ({
         spreadsheetTitle: meta.title,
         lastSyncStatus: 'idle',
       };
-      setConfig(updatedConfig);
-      saveSheetsConfig(updatedConfig);
+      await syncConfigEverywhere(updatedConfig, { isGoogleLinked: true });
       setIsChangingSpreadsheet(false);
       if (showFeedback) {
         setVerifySuccess(
-          `Linked: "${meta.title}" (${meta.sheetTabs.length} worksheets detected). It will stay linked permanently.`
+          `Linked: "${meta.title}" (${meta.sheetTabs.length} worksheets detected). Stays linked for all users until disconnected.`
         );
       }
     } catch (err: any) {
@@ -280,8 +378,7 @@ export const GoogleSheetsSettings: React.FC<GoogleSheetsSettingsProps> = ({
       ...config,
       autoSyncEnabled: !config.autoSyncEnabled,
     };
-    setConfig(updated);
-    saveSheetsConfig(updated);
+    syncConfigEverywhere(updated);
   };
 
   // Handle Worksheet Mapping Change
@@ -296,8 +393,7 @@ export const GoogleSheetsSettings: React.FC<GoogleSheetsSettingsProps> = ({
         [category]: tabName,
       },
     };
-    setConfig(updated);
-    saveSheetsConfig(updated);
+    syncConfigEverywhere(updated);
   };
 
   // Handle Sync Layout Mode Change
@@ -306,8 +402,7 @@ export const GoogleSheetsSettings: React.FC<GoogleSheetsSettingsProps> = ({
       ...config,
       syncLayout,
     };
-    setConfig(updated);
-    saveSheetsConfig(updated);
+    syncConfigEverywhere(updated);
   };
 
   const handleSummarySheetChange = (summarySheetName: string) => {
@@ -315,8 +410,7 @@ export const GoogleSheetsSettings: React.FC<GoogleSheetsSettingsProps> = ({
       ...config,
       summarySheetName,
     };
-    setConfig(updated);
-    saveSheetsConfig(updated);
+    syncConfigEverywhere(updated);
   };
 
   const handleToggleIncludeEmpty = () => {
@@ -324,8 +418,7 @@ export const GoogleSheetsSettings: React.FC<GoogleSheetsSettingsProps> = ({
       ...config,
       includeEmptyMeters: !config.includeEmptyMeters,
     };
-    setConfig(updated);
-    saveSheetsConfig(updated);
+    syncConfigEverywhere(updated);
   };
 
   const handleMeterTabChange = (meterId: string, tabTitle: string) => {
@@ -337,18 +430,55 @@ export const GoogleSheetsSettings: React.FC<GoogleSheetsSettingsProps> = ({
         [meterId]: tabTitle,
       },
     };
-    setConfig(updated);
-    saveSheetsConfig(updated);
+    syncConfigEverywhere(updated);
   };
 
   const handleResetDefaultMeterTabs = () => {
+    const dynamicMap: Record<string, string> = { ...DEFAULT_METER_TAB_TITLES };
+    meters.forEach((m) => {
+      if (!dynamicMap[m.id]) dynamicMap[m.id] = m.name;
+    });
     const updated: GoogleSheetsConfig = {
       ...config,
       summarySheetName: DEFAULT_SUMMARY_SHEET_NAME,
-      meterWorksheets: { ...DEFAULT_METER_TAB_TITLES },
+      meterWorksheets: dynamicMap,
     };
-    setConfig(updated);
-    saveSheetsConfig(updated);
+    syncConfigEverywhere(updated);
+  };
+
+  const handleSaveBridgeUrl = async () => {
+    setBridgeFeedback(null);
+    const trimmed = bridgeUrlInput.trim();
+    if (trimmed && !isValidAppsScriptBridgeUrl(trimmed)) {
+      setBridgeFeedback({
+        type: 'error',
+        message: 'Bridge URL must start with https://script.google.com/...',
+      });
+      return;
+    }
+
+    const updated: GoogleSheetsConfig = {
+      ...config,
+      appsScriptBridgeUrl: trimmed,
+    };
+    await syncConfigEverywhere(updated);
+
+    if (trimmed) {
+      const flushRes = await flushPendingSyncQueue(updated, accessToken);
+      refreshLogsAndQueue();
+      setBridgeFeedback({
+        type: 'success',
+        message:
+          flushRes.synced > 0
+            ? `Shared Sheet Bridge active & synced ${flushRes.synced} queued reading(s).`
+            : 'Shared Sheet Bridge saved across all devices.',
+      });
+    } else {
+      setBridgeFeedback({
+        type: 'success',
+        message: 'Shared Sheet Bridge URL cleared.',
+      });
+    }
   };
 
   const activeLayout: SpreadsheetSyncLayout = config.syncLayout || 'per_meter_tabs';
@@ -363,7 +493,7 @@ export const GoogleSheetsSettings: React.FC<GoogleSheetsSettingsProps> = ({
         config,
         Boolean(config.includeEmptyMeters)
       ),
-    [weeklyWater, dailyWater, postpaidPower, prepaidTokens, config]
+    [weeklyWater, dailyWater, postpaidPower, prepaidTokens, config, meters]
   );
 
   // Validate and open explicit push confirmation dialog
@@ -486,10 +616,10 @@ export const GoogleSheetsSettings: React.FC<GoogleSheetsSettingsProps> = ({
             <span>Open in Full Browser Tab</span>
           </a>
 
-          {currentUser && config.spreadsheetId ? (
+          {isGoogleAccountLinked && config.spreadsheetId ? (
             <div className="flex items-center gap-2 px-3.5 py-1.5 rounded-full bg-emerald-50 dark:bg-emerald-950/80 border border-emerald-200 dark:border-emerald-800 text-emerald-700 dark:text-emerald-300 text-xs font-bold">
               <span className="w-2 h-2 rounded-full bg-emerald-500 animate-pulse" />
-              <span>Integration Active & Ready</span>
+              <span>Always-On Integration Active</span>
             </div>
           ) : (
             <div className="flex items-center gap-2 px-3.5 py-1.5 rounded-full bg-amber-50 dark:bg-amber-950/80 border border-amber-200 dark:border-amber-800 text-amber-700 dark:text-amber-300 text-xs font-semibold">
@@ -502,7 +632,7 @@ export const GoogleSheetsSettings: React.FC<GoogleSheetsSettingsProps> = ({
 
       {/* Grid: Account Auth & Spreadsheet Connection */}
       <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
-        {/* Step 1: Google Account Connection (Permanently Linked Until Disconnected) */}
+        {/* Step 1: Google Account Connection (Permanently Linked Across Users Until Disconnected) */}
         <div className="bg-white dark:bg-slate-900 rounded-xl p-6 border border-slate-200 dark:border-slate-800 shadow-xs flex flex-col justify-between">
           <div>
             <div className="flex items-center justify-between pb-3 border-b border-slate-100 dark:border-slate-800">
@@ -514,9 +644,9 @@ export const GoogleSheetsSettings: React.FC<GoogleSheetsSettingsProps> = ({
                   Google Account Authorization
                 </h3>
               </div>
-              {currentUser ? (
+              {isGoogleAccountLinked ? (
                 <span className="text-[11px] font-semibold text-emerald-600 dark:text-emerald-400 flex items-center gap-1 bg-emerald-50 dark:bg-emerald-950/60 px-2 py-0.5 rounded-full border border-emerald-200 dark:border-emerald-800">
-                  <CheckCircle2 className="w-3.5 h-3.5" /> Linked Permanently
+                  <CheckCircle2 className="w-3.5 h-3.5" /> Linked Across Users
                 </span>
               ) : (
                 <span className="text-[11px] font-semibold text-amber-600 dark:text-amber-400 flex items-center gap-1 bg-amber-50 dark:bg-amber-950/60 px-2 py-0.5 rounded-full border border-amber-200 dark:border-amber-800">
@@ -526,61 +656,86 @@ export const GoogleSheetsSettings: React.FC<GoogleSheetsSettingsProps> = ({
             </div>
 
             <p className="text-xs text-slate-600 dark:text-slate-400 mt-3 leading-relaxed">
-              Connect your authorized Google account. This connection stays <strong className="text-slate-800 dark:text-slate-200 font-semibold">active in your session</strong> until you click Disconnect.
+              Once connected by the owner, this link stays <strong className="text-slate-800 dark:text-slate-200 font-semibold">active across all logins, browsers, and staff devices</strong> until explicitly disconnected.
             </p>
 
-            {currentUser ? (
+            {isGoogleAccountLinked ? (
               <div className="mt-4 p-4 rounded-xl bg-gradient-to-br from-emerald-50/70 to-slate-50 dark:from-emerald-950/30 dark:to-slate-800/60 border border-emerald-200/80 dark:border-emerald-800/80 space-y-3">
                 <div className="flex items-center justify-between gap-3">
                   <div className="flex items-center gap-3 overflow-hidden">
-                    {currentUser.photoURL ? (
+                    {effectivePhotoUrl ? (
                       <img
-                        src={currentUser.photoURL}
-                        alt={currentUser.displayName || 'Google User'}
+                        src={effectivePhotoUrl}
+                        alt={effectiveAccountName}
                         className="w-11 h-11 rounded-full border-2 border-emerald-500/40 shrink-0"
+                        referrerPolicy="no-referrer"
                       />
                     ) : (
                       <div className="w-11 h-11 rounded-full bg-emerald-600 text-white flex items-center justify-center font-bold text-base shadow-xs shrink-0">
-                        {currentUser.email?.charAt(0).toUpperCase() || 'G'}
+                        {effectiveAccountName.charAt(0).toUpperCase() || 'G'}
                       </div>
                     )}
                     <div className="overflow-hidden">
                       <div className="text-xs font-bold text-slate-900 dark:text-slate-100 flex items-center gap-1.5 truncate">
-                        <span>{currentUser.displayName || 'GPF Utility Coordinator'}</span>
+                        <span>{effectiveAccountName}</span>
                         <span className="px-1.5 py-0.2 rounded text-[10px] font-mono bg-emerald-100 dark:bg-emerald-900/60 text-emerald-800 dark:text-emerald-300 font-semibold">
-                          Active
+                          {sharedWorkspace?.isGoogleLinked ? 'Shared Link' : 'Active'}
                         </span>
                       </div>
                       <div className="text-[11px] text-slate-600 dark:text-slate-400 font-mono truncate">
-                        {currentUser.email}
+                        {currentUser?.email
+                          ? currentUser.email
+                          : 'Connected automatically via farm workspace link'}
                       </div>
                     </div>
                   </div>
-                  <div className="flex items-center gap-1.5 shrink-0">
+                  <div className="flex flex-wrap items-center gap-1.5 shrink-0">
                     <button
                       type="button"
                       onClick={handleLogin}
                       disabled={isLoggingIn}
                       className="px-2.5 py-1.5 text-xs font-semibold text-emerald-700 dark:text-emerald-300 hover:bg-emerald-50 dark:hover:bg-emerald-950/60 rounded-lg border border-emerald-200 dark:border-emerald-800 transition-colors flex items-center gap-1 disabled:opacity-50"
-                      title="Re-authorize Google Account & Sheets Permissions"
+                      title={
+                        currentUser
+                          ? 'Refresh Google Sheets API Token'
+                          : 'Sign in as Owner to run direct bulk pushes or edit settings'
+                      }
                     >
                       <RefreshCw className={`w-3.5 h-3.5 ${isLoggingIn ? 'animate-spin' : ''}`} />
-                      <span>Re-authorize</span>
+                      <span>{currentUser ? 'Re-authorize' : 'Owner Sign-In'}</span>
                     </button>
-                    <button
-                      onClick={handleDisconnect}
-                      className="px-2.5 py-1.5 text-xs font-semibold text-red-600 dark:text-red-400 hover:bg-red-50 dark:hover:bg-red-950/60 rounded-lg border border-red-200 dark:border-red-900/60 transition-colors flex items-center gap-1 shrink-0"
-                      title="Disconnect Google Account"
-                    >
-                      <Unlink className="w-3.5 h-3.5" />
-                      <span>Disconnect</span>
-                    </button>
+                    {isOwner && (
+                      <button
+                        onClick={handleDisconnect}
+                        className="px-2.5 py-1.5 text-xs font-semibold text-red-600 dark:text-red-400 hover:bg-red-50 dark:hover:bg-red-950/60 rounded-lg border border-red-200 dark:border-red-900/60 transition-colors flex items-center gap-1 shrink-0"
+                        title="Disconnect Global Google Account Link"
+                      >
+                        <Unlink className="w-3.5 h-3.5" />
+                        <span>Disconnect</span>
+                      </button>
+                    )}
+                    {currentUser && !isOwner && (
+                      <button
+                        onClick={handleDisconnect}
+                        className="px-2.5 py-1.5 text-xs font-semibold text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800 rounded-lg border border-slate-200 dark:border-slate-700 transition-colors flex items-center gap-1 shrink-0"
+                        title="Sign out local browser session (keeps shared farm link active)"
+                      >
+                        <Unlink className="w-3.5 h-3.5" />
+                        <span>Sign Out</span>
+                      </button>
+                    )}
                   </div>
                 </div>
 
                 <div className="text-[11px] text-emerald-700 dark:text-emerald-300/90 flex items-center gap-1.5 pt-2 border-t border-emerald-200/60 dark:border-emerald-900/40">
-                  <Check className="w-3.5 h-3.5 shrink-0 text-emerald-600" />
-                  <span>Permanent link active. Stays linked across browser restarts until disconnected.</span>
+                  <Globe className="w-3.5 h-3.5 shrink-0 text-emerald-600" />
+                  <span>
+                    {currentUser
+                      ? isOwner
+                        ? 'Permanent owner link active across all devices & users until disconnected.'
+                        : 'Session active. Farm workspace remains linked automatically.'
+                      : 'Loaded already connected to the farm Google account — staff do not need to log in.'}
+                  </span>
                 </div>
               </div>
             ) : (
@@ -1302,7 +1457,7 @@ export const GoogleSheetsSettings: React.FC<GoogleSheetsSettingsProps> = ({
                 className={`px-5 py-2.5 text-xs font-bold text-white rounded-xl shadow-xs transition-all flex items-center justify-center gap-2.5 whitespace-nowrap ${
                   isSyncingAll
                     ? 'bg-emerald-700 cursor-wait'
-                    : !currentUser || !config.spreadsheetId
+                    : !isGoogleAccountLinked || !config.spreadsheetId
                     ? 'bg-emerald-600 hover:bg-emerald-700 opacity-90'
                     : 'bg-emerald-600 hover:bg-emerald-700 active:scale-[0.98]'
                 }`}
@@ -1342,15 +1497,120 @@ export const GoogleSheetsSettings: React.FC<GoogleSheetsSettingsProps> = ({
             </span>
           </div>
 
-          {/* Warning if steps not completed */}
-          {(!currentUser || !config.spreadsheetId) && (
+          {/* Warning if steps not completed or OAuth refresh needed */}
+          {(!isGoogleAccountLinked || !config.spreadsheetId) ? (
             <div className="p-3 rounded-lg bg-amber-50 dark:bg-amber-950/70 border border-amber-200 dark:border-amber-800 text-amber-800 dark:text-amber-200 text-xs flex items-center gap-2">
               <Info className="w-4 h-4 shrink-0 text-amber-600" />
               <span>
-                Please ensure you have authorized your Google Account in Step 1 and linked your master Google Spreadsheet in Step 2 above to enable synchronization.
+                Please ensure the Owner has connected the Google Account in Step 1 and linked the master Google Spreadsheet in Step 2 above to enable synchronization.
               </span>
             </div>
-          )}
+          ) : !accessToken ? (
+            <div className="p-3 rounded-lg bg-slate-100 dark:bg-slate-800/80 border border-slate-200 dark:border-slate-700 text-slate-700 dark:text-slate-300 text-xs flex flex-wrap items-center justify-between gap-2">
+              <div className="flex items-center gap-2">
+                <Globe className="w-4 h-4 shrink-0 text-emerald-600" />
+                <span>
+                  {isValidAppsScriptBridgeUrl(config.appsScriptBridgeUrl || '')
+                    ? 'Shared Sheet Bridge active — new readings from any staff browser sync live without logging in.'
+                    : 'Workspace is linked! Staff entries queue automatically; click Re-authorize in Step 1 when running a manual bulk push.'}
+                </span>
+              </div>
+              <button
+                type="button"
+                onClick={handleLogin}
+                disabled={isLoggingIn}
+                className="px-2.5 py-1 text-[11px] font-bold text-emerald-700 dark:text-emerald-300 bg-emerald-50 dark:bg-emerald-950/60 hover:bg-emerald-100 rounded-md border border-emerald-200 dark:border-emerald-800"
+              >
+                Authorize Bulk Push
+              </button>
+            </div>
+          ) : null}
+
+          {/* Always-On Staff Sync Bridge (Optional 1-Minute Setup for Zero-Login Staff Sync) */}
+          <div className="pt-2 border-t border-slate-200/70 dark:border-slate-700/70">
+            <div className="flex items-center justify-between gap-2">
+              <button
+                type="button"
+                onClick={() => setShowBridgeSetup(!showBridgeSetup)}
+                className="text-xs font-semibold text-slate-700 dark:text-slate-300 hover:text-emerald-600 dark:hover:text-emerald-400 flex items-center gap-1.5"
+              >
+                <Terminal className="w-3.5 h-3.5 text-emerald-600" />
+                <span>Always-On Staff Sync Bridge (Zero-Login Auto-Sync)</span>
+                {isValidAppsScriptBridgeUrl(config.appsScriptBridgeUrl || '') && (
+                  <span className="px-1.5 py-0.5 rounded text-[10px] font-semibold bg-emerald-100 dark:bg-emerald-900/60 text-emerald-800 dark:text-emerald-300">
+                    Active
+                  </span>
+                )}
+                {showBridgeSetup ? (
+                  <ChevronUp className="w-3.5 h-3.5" />
+                ) : (
+                  <ChevronDown className="w-3.5 h-3.5" />
+                )}
+              </button>
+            </div>
+
+            {showBridgeSetup && (
+              <div className="mt-3 p-3.5 rounded-lg bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 space-y-3 text-xs">
+                <p className="text-[11px] text-slate-600 dark:text-slate-400 leading-relaxed">
+                  Paste a Google Apps Script Web App URL deployed on your linked Spreadsheet (Extensions → Apps Script → Deploy as Web App executing as Owner, accessible to Anyone) so any farm staff member can push new readings straight to the sheet without signing into Google.
+                </p>
+
+                <div className="flex flex-wrap items-center gap-2">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      navigator.clipboard?.writeText(APPS_SCRIPT_BRIDGE_TEMPLATE).then(() => {
+                        setCopiedBridgeScript(true);
+                        setTimeout(() => setCopiedBridgeScript(false), 2000);
+                      });
+                    }}
+                    className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg bg-slate-100 hover:bg-slate-200 dark:bg-slate-800 dark:hover:bg-slate-700 text-slate-700 dark:text-slate-200 text-[11px] font-semibold border border-slate-200 dark:border-slate-700"
+                  >
+                    {copiedBridgeScript ? (
+                      <>
+                        <Check className="w-3.5 h-3.5 text-emerald-600" />
+                        <span>Copied Apps Script</span>
+                      </>
+                    ) : (
+                      <>
+                        <Copy className="w-3.5 h-3.5" />
+                        <span>Copy Apps Script Code</span>
+                      </>
+                    )}
+                  </button>
+                </div>
+
+                <div className="flex flex-col sm:flex-row gap-2">
+                  <input
+                    type="url"
+                    value={bridgeUrlInput}
+                    onChange={(e) => setBridgeUrlInput(e.target.value)}
+                    placeholder="https://script.google.com/macros/s/.../exec"
+                    className="flex-1 px-3 py-1.5 text-xs font-mono bg-slate-50 dark:bg-slate-800 border border-slate-300 dark:border-slate-700 rounded-lg text-slate-900 dark:text-slate-100 focus:outline-hidden focus:ring-2 focus:ring-emerald-500/30"
+                  />
+                  <button
+                    type="button"
+                    onClick={handleSaveBridgeUrl}
+                    className="px-3.5 py-1.5 text-xs font-bold text-white bg-emerald-600 hover:bg-emerald-700 rounded-lg transition-colors shrink-0"
+                  >
+                    Save Bridge URL
+                  </button>
+                </div>
+
+                {bridgeFeedback && (
+                  <div
+                    className={`p-2 rounded text-[11px] font-medium ${
+                      bridgeFeedback.type === 'success'
+                        ? 'bg-emerald-50 dark:bg-emerald-950/60 text-emerald-700 dark:text-emerald-300 border border-emerald-200 dark:border-emerald-800'
+                        : 'bg-red-50 dark:bg-red-950/60 text-red-700 dark:text-red-300 border border-red-200 dark:border-red-800'
+                    }`}
+                  >
+                    {bridgeFeedback.message}
+                  </div>
+                )}
+              </div>
+            )}
+          </div>
         </div>
 
         {/* Explicit Confirmation Dialog before writing to Google Sheets */}

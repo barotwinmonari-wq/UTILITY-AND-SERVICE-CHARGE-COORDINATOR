@@ -1,0 +1,234 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    // Global safety net: deny all unspecified paths
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    // Core helper primitives
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isVerifiedUser() {
+      return isSignedIn() && request.auth.token.email_verified == true;
+    }
+
+    function isValidId(id) {
+      return id is string
+        && id.size() >= 1
+        && id.size() <= 128
+        && id.matches('^[a-zA-Z0-9_-]+$');
+    }
+
+    function isAdmin() {
+      return isVerifiedUser() && (
+        request.auth.token.email == 'utilityandservicechargecoordin@gmail.com'
+        || exists(/databases/$(database)/documents/admins/$(request.auth.uid))
+      );
+    }
+
+    function isValidWorkspaceConfig(data) {
+      return data.keys().hasAll([
+          'isGoogleLinked',
+          'autoSyncEnabled',
+          'syncLayout',
+          'updatedByUid',
+          'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'isGoogleLinked',
+          'linkedAccountName',
+          'linkedAccountPhotoUrl',
+          'linkedAt',
+          'spreadsheetId',
+          'spreadsheetUrl',
+          'spreadsheetTitle',
+          'autoSyncEnabled',
+          'syncLayout',
+          'summarySheetName',
+          'includeEmptyMeters',
+          'worksheets',
+          'meterWorksheets',
+          'appsScriptBridgeUrl',
+          'updatedByUid',
+          'updatedAt'
+        ])
+        && data.isGoogleLinked is bool
+        && data.autoSyncEnabled is bool
+        && data.syncLayout in ['per_meter_tabs', 'category_stacked_tables', 'category_tabs']
+        && data.updatedByUid is string
+        && data.updatedByUid == request.auth.uid
+        && data.updatedByUid.size() <= 128
+        && data.updatedAt == request.time
+        && (!data.keys().hasAny(['linkedAccountName']) || (data.linkedAccountName is string && data.linkedAccountName.size() <= 120))
+        && (!data.keys().hasAny(['linkedAccountPhotoUrl']) || (data.linkedAccountPhotoUrl is string && data.linkedAccountPhotoUrl.size() <= 500))
+        && (!data.keys().hasAny(['linkedAt']) || data.linkedAt is number)
+        && (!data.keys().hasAny(['spreadsheetId']) || (data.spreadsheetId is string && data.spreadsheetId.size() <= 128 && data.spreadsheetId.matches('^[a-zA-Z0-9_-]*$')))
+        && (!data.keys().hasAny(['spreadsheetUrl']) || (data.spreadsheetUrl is string && data.spreadsheetUrl.size() <= 500))
+        && (!data.keys().hasAny(['spreadsheetTitle']) || (data.spreadsheetTitle is string && data.spreadsheetTitle.size() <= 160))
+        && (!data.keys().hasAny(['summarySheetName']) || (data.summarySheetName is string && data.summarySheetName.size() <= 100))
+        && (!data.keys().hasAny(['includeEmptyMeters']) || data.includeEmptyMeters is bool)
+        && (!data.keys().hasAny(['worksheets']) || data.worksheets is map)
+        && (!data.keys().hasAny(['meterWorksheets']) || data.meterWorksheets is map)
+        && (!data.keys().hasAny(['appsScriptBridgeUrl']) || (data.appsScriptBridgeUrl is string && data.appsScriptBridgeUrl.size() <= 500));
+    }
+
+    function isValidOwnerPrivate(data) {
+      return data.keys().hasAll(['linkedEmail', 'updatedByUid', 'updatedAt'])
+        && data.keys().hasOnly(['linkedEmail', 'updatedByUid', 'updatedAt'])
+        && data.linkedEmail is string
+        && data.linkedEmail.size() <= 160
+        && data.updatedByUid is string
+        && data.updatedByUid == request.auth.uid
+        && data.updatedByUid.size() <= 128
+        && data.updatedAt == request.time;
+    }
+
+    function isValidMeterDoc(data, meterId) {
+      return data.keys().hasAll([
+          'id',
+          'name',
+          'category',
+          'location',
+          'unit',
+          'schedule',
+          'isRemoved',
+          'isBuiltInOverride',
+          'createdByUid',
+          'createdAt',
+          'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'id',
+          'name',
+          'category',
+          'meterNumber',
+          'location',
+          'unit',
+          'schedule',
+          'notes',
+          'targetBaselineConsumption',
+          'isRemoved',
+          'isBuiltInOverride',
+          'createdByUid',
+          'createdAt',
+          'updatedAt'
+        ])
+        && data.id is string
+        && data.id == meterId
+        && isValidId(data.id)
+        && data.name is string
+        && data.name.size() >= 1
+        && data.name.size() <= 120
+        && data.category in [
+          'water_weekly',
+          'water_daily_special',
+          'electricity_postpaid',
+          'electricity_prepaid'
+        ]
+        && data.location is string
+        && data.location.size() >= 1
+        && data.location.size() <= 160
+        && data.unit in ['m³', 'kWh']
+        && data.schedule in ['Monday Weekly', 'Daily (Day/Night)', 'On Token Purchase']
+        && data.isRemoved is bool
+        && data.isBuiltInOverride is bool
+        && data.createdByUid is string
+        && data.createdByUid.size() <= 128
+        && data.createdAt is timestamp
+        && data.updatedAt == request.time
+        && (!data.keys().hasAny(['meterNumber']) || (data.meterNumber is string && data.meterNumber.size() <= 64))
+        && (!data.keys().hasAny(['notes']) || (data.notes is string && data.notes.size() <= 300))
+        && (!data.keys().hasAny(['targetBaselineConsumption']) || data.targetBaselineConsumption is number);
+    }
+
+    // Startup connectivity verification probe
+    match /test/connection {
+      allow get: if true;
+      allow list, write: if false;
+    }
+
+    // Admin lookup collection (server/console-managed)
+    match /admins/{uid} {
+      allow get: if isSignedIn() && isValidId(uid) && (request.auth.uid == uid || isAdmin());
+      allow list, create, update, delete: if false;
+    }
+
+    // Shared workspace configuration (public non-PII doc vs owner-private PII doc)
+    match /workspace/config {
+      allow get: if true;
+      allow list: if false;
+      allow create: if isAdmin() && isValidWorkspaceConfig(incoming());
+      allow update: if isAdmin()
+        && isValidWorkspaceConfig(incoming())
+        && incoming().diff(existing()).affectedKeys().hasOnly([
+          'isGoogleLinked',
+          'linkedAccountName',
+          'linkedAccountPhotoUrl',
+          'linkedAt',
+          'spreadsheetId',
+          'spreadsheetUrl',
+          'spreadsheetTitle',
+          'autoSyncEnabled',
+          'syncLayout',
+          'summarySheetName',
+          'includeEmptyMeters',
+          'worksheets',
+          'meterWorksheets',
+          'appsScriptBridgeUrl',
+          'updatedByUid',
+          'updatedAt'
+        ]);
+      allow delete: if isAdmin();
+    }
+
+    match /workspace/owner_private {
+      allow get: if isAdmin();
+      allow list: if false;
+      allow create, update: if isAdmin()
+        && isValidOwnerPrivate(incoming());
+      allow delete: if isAdmin();
+    }
+
+    // Dynamic farm meter registry (custom onboarded meters & removed meter overrides)
+    match /meters/{meterId} {
+      allow get: if isValidId(meterId);
+      allow list: if resource.data.id is string && resource.data.name is string;
+      allow create: if isAdmin()
+        && isValidId(meterId)
+        && isValidMeterDoc(incoming(), meterId)
+        && incoming().createdByUid == request.auth.uid
+        && incoming().createdAt == request.time;
+      allow update: if isAdmin()
+        && isValidId(meterId)
+        && isValidMeterDoc(incoming(), meterId)
+        && incoming().createdByUid == existing().createdByUid
+        && incoming().createdAt == existing().createdAt
+        && incoming().diff(existing()).affectedKeys().hasOnly([
+          'name',
+          'category',
+          'meterNumber',
+          'location',
+          'unit',
+          'schedule',
+          'notes',
+          'targetBaselineConsumption',
+          'isRemoved',
+          'isBuiltInOverride',
+          'updatedAt'
+        ]);
+      allow delete: if isAdmin() && isValidId(meterId);
+    }
+  }
+}

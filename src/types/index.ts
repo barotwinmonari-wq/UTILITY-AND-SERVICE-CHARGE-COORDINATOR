@@ -130,9 +130,34 @@ export interface GoogleSheetsConfig {
   includeEmptyMeters?: boolean;
   worksheets: GoogleSheetsWorksheetMapping;
   meterWorksheets?: Record<string, string>;
+  appsScriptBridgeUrl?: string;
   lastSyncTimestamp?: number;
   lastSyncStatus?: 'idle' | 'success' | 'error' | 'syncing';
   lastSyncMessage?: string;
+}
+
+export interface SharedWorkspaceLinkState {
+  isGoogleLinked: boolean;
+  linkedAccountName?: string;
+  linkedAccountPhotoUrl?: string;
+  linkedAt?: number;
+  linkedEmail?: string;
+  spreadsheetId: string;
+  spreadsheetUrl?: string;
+  spreadsheetTitle?: string;
+  autoSyncEnabled: boolean;
+  syncLayout: SpreadsheetSyncLayout;
+  summarySheetName: string;
+  includeEmptyMeters: boolean;
+  worksheets: GoogleSheetsWorksheetMapping;
+  meterWorksheets: Record<string, string>;
+  appsScriptBridgeUrl?: string;
+}
+
+export interface MeterRegistryDoc extends MeterDefinition {
+  isRemoved: boolean;
+  isBuiltInOverride: boolean;
+  createdByUid?: string;
 }
 
 export interface SyncLogEntry {

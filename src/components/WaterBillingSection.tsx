@@ -13,6 +13,7 @@ import {
   X,
 } from 'lucide-react';
 import {
+  MeterDefinition,
   WaterBillingCycleType,
   WaterBillingInvoice,
   WaterDailyReading,
@@ -41,6 +42,7 @@ import {
 } from '../utils/invoicePdf';
 
 interface WaterBillingSectionProps {
+  meters?: MeterDefinition[];
   weeklyWater: WaterWeeklyReading[];
   dailyWater: WaterDailyReading[];
   onNotify?: (message: string) => void;
@@ -54,11 +56,20 @@ interface ReadingOverride {
 }
 
 export const WaterBillingSection: React.FC<WaterBillingSectionProps> = ({
+  meters,
   weeklyWater,
   dailyWater,
   onNotify,
 }) => {
-  const waterMeters = useMemo(() => getAllWaterMeters(), []);
+  const waterMeters = useMemo(() => {
+    if (meters) {
+      return meters.filter(
+        (m) =>
+          m.category === 'water_weekly' || m.category === 'water_daily_special'
+      );
+    }
+    return getAllWaterMeters();
+  }, [meters]);
   const availableMonths = useMemo(
     () => getAvailableWaterBillingMonths(weeklyWater, dailyWater),
     [weeklyWater, dailyWater]
@@ -109,7 +120,7 @@ export const WaterBillingSection: React.FC<WaterBillingSectionProps> = ({
         ratePerM3,
         ttaFilter
       ),
-    [eomMonthKey, weeklyWater, dailyWater, ratePerM3, ttaFilter]
+    [eomMonthKey, weeklyWater, dailyWater, ratePerM3, ttaFilter, meters]
   );
 
   const eomInvoices = useMemo(() => {

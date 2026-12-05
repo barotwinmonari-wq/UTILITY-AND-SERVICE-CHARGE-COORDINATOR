@@ -1,12 +1,14 @@
 import React, { useState } from 'react';
-import { ElectricityPostpaidReading } from '../types';
+import { ElectricityPostpaidReading, MeterDefinition } from '../types';
 import { METERS_CATALOG } from '../data/meterCatalog';
+import { getActiveMetersCatalog } from '../utils/meterRegistry';
 import { SpreadsheetGrid, ColumnDef } from './SpreadsheetGrid';
 import { formatNumber, formatKsh } from '../utils/calculations';
 import { Image, AlertTriangle, Zap } from 'lucide-react';
 import { PhotoViewerModal } from './PhotoViewerModal';
 
 interface ElectricityPostpaidSectionProps {
+  meters?: MeterDefinition[];
   data: ElectricityPostpaidReading[];
   onAddRow: () => void;
   onDeleteRow: (id: string) => void;
@@ -14,7 +16,7 @@ interface ElectricityPostpaidSectionProps {
 
 export const ElectricityPostpaidSection: React.FC<
   ElectricityPostpaidSectionProps
-> = ({ data, onAddRow, onDeleteRow }) => {
+> = ({ meters, data, onAddRow, onDeleteRow }) => {
   const [selectedMeterFilter, setSelectedMeterFilter] = useState('all');
   const [photoViewer, setPhotoViewer] = useState<{
     url: string;
@@ -22,9 +24,12 @@ export const ElectricityPostpaidSection: React.FC<
     subtitle: string;
   } | null>(null);
 
-  const meterMap = new Map(METERS_CATALOG.map((m) => [m.id, m]));
+  const activeMeters = meters ?? getActiveMetersCatalog();
+  const meterMap = new Map(
+    [...METERS_CATALOG, ...activeMeters].map((m) => [m.id, m])
+  );
 
-  const filterOptions = METERS_CATALOG.filter(
+  const filterOptions = activeMeters.filter(
     (m) => m.category === 'electricity_postpaid'
   ).map((m) => ({
     label: m.name,

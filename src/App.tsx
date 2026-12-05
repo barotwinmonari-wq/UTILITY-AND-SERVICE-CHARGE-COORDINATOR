@@ -6,6 +6,7 @@ import {
 import { AnalyticsDashboard } from './components/AnalyticsDashboard';
 import { WaterWeeklySection } from './components/WaterWeeklySection';
 import { WaterDailySection } from './components/WaterDailySection';
+import { WaterBillingSection } from './components/WaterBillingSection';
 import { ElectricityPostpaidSection } from './components/ElectricityPostpaidSection';
 import { ElectricityPrepaidSection } from './components/ElectricityPrepaidSection';
 import { MeterRegistryManager } from './components/MeterRegistryManager';
@@ -322,6 +323,14 @@ export default function App() {
                 data={dailyWater}
                 onAddRow={() => handleOpenQuickEntry('water_daily_special')}
                 onDeleteRow={handleDeleteDaily}
+              />
+            )}
+
+            {activeTab === 'water_billing' && (
+              <WaterBillingSection
+                weeklyWater={weeklyWater}
+                dailyWater={dailyWater}
+                onNotify={showToast}
               />
             )}
 

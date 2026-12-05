@@ -164,4 +164,37 @@ export interface AppUser {
   photoURL: string | null;
 }
 
+export type WaterBillingCycleType =
+  | 'monthly'
+  | 'bimonthly_first_half'
+  | 'bimonthly_second_half'
+  | 'custom';
 
+export interface WaterInvoiceReadingItem {
+  date: string;
+  label: string;
+  startReading: number;
+  endReading: number;
+  consumption: number;
+}
+
+export interface WaterBillingInvoice {
+  invoiceNumber: string;
+  issueDate: string; // YYYY-MM-DD
+  meterId: string;
+  meterName: string;
+  stationLocation: string;
+  cycleType: WaterBillingCycleType;
+  cycleLabel: string;
+  startDate: string; // YYYY-MM-DD
+  endDate: string; // YYYY-MM-DD
+  openingReading: number;
+  closingReading: number;
+  consumptionM3: number;
+  ratePerM3Ksh: number;
+  totalAmountKsh: number;
+  readingsCount: number;
+  loggedConsumptionM3?: number;
+  sourceNote?: string;
+  lineItems?: WaterInvoiceReadingItem[];
+}

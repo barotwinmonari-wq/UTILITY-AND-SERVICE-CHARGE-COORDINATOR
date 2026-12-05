@@ -11,12 +11,14 @@ import {
   Zap,
   Building2,
   LayoutDashboard,
+  Receipt,
 } from 'lucide-react';
 
 export type NavTab =
   | 'dashboard'
   | 'water_weekly'
   | 'water_daily_special'
+  | 'water_billing'
   | 'electricity_postpaid'
   | 'electricity_prepaid'
   | 'meter_registry'
@@ -37,6 +39,7 @@ const NAV_ITEMS: { id: NavTab; label: string; shortLabel: string; icon?: React.R
   { id: 'dashboard', label: 'Dashboard', shortLabel: 'Dashboard', icon: <LayoutDashboard className="w-3.5 h-3.5" /> },
   { id: 'water_weekly', label: 'Water Weekly', shortLabel: 'Weekly Water', icon: <Droplet className="w-3.5 h-3.5 text-cyan-600" /> },
   { id: 'water_daily_special', label: 'Daily Water (TTA/WRA)', shortLabel: 'Daily TTA', icon: <Droplet className="w-3.5 h-3.5 text-teal-600" /> },
+  { id: 'water_billing', label: 'Water Billing', shortLabel: 'Billing', icon: <Receipt className="w-3.5 h-3.5 text-emerald-600" /> },
   { id: 'electricity_postpaid', label: 'Postpaid Power', shortLabel: 'Postpaid', icon: <Zap className="w-3.5 h-3.5 text-purple-600" /> },
   { id: 'electricity_prepaid', label: 'Prepaid Tokens', shortLabel: 'Prepaid', icon: <Zap className="w-3.5 h-3.5 text-amber-600" /> },
   { id: 'meter_registry', label: '18-Meter Registry', shortLabel: '18 Meters', icon: <Building2 className="w-3.5 h-3.5 text-slate-600" /> },
@@ -80,7 +83,7 @@ export const Navbar: React.FC<NavbarProps> = ({
           </div>
 
           {/* Zone 2: Desktop Navigation Links (Full on XL, Compact on LG) */}
-          <nav className="hidden lg:flex items-center gap-2 xl:gap-5 text-xs font-semibold text-slate-600 dark:text-slate-400">
+          <nav className="hidden lg:flex items-center gap-2 xl:gap-4 text-xs font-semibold text-slate-600 dark:text-slate-400">
             {NAV_ITEMS.map((item) => {
               const isActive = activeTab === item.id;
               return (

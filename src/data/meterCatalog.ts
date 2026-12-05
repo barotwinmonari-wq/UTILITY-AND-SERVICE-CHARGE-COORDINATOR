@@ -202,5 +202,9 @@ export const METERS_CATALOG: MeterDefinition[] = [
 
 export const METER_MAP = new Map(METERS_CATALOG.map((m) => [m.id, m]));
 
-export const DEFAULT_WATER_RATE_PER_M3 = 95.0; // Standard Nairobi/Kiambu County agricultural bulk tariff KSh/m³
+export const DEFAULT_WATER_RATE_PER_M3 = 95.0; // Legacy baseline agricultural rate reference
+export const WATER_BILLING_RATE_KSH = 150.0; // Standard Water Billing & Invoice tariff (150 KSH per m³)
 export const DEFAULT_POSTPAID_TARIFF_KSH = 28.5; // KPLC Commercial tariff ~28.50 KSh/kWh
+
+export const TTA_WATER_METER_ID = 'wd-tta';
+

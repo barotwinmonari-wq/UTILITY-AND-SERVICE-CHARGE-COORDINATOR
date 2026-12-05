@@ -520,7 +520,14 @@ export const AnalyticsDashboard: React.FC<AnalyticsDashboardProps> = ({
             </button>
           </div>
 
-          <div className="flex items-center gap-2">
+          <div className="flex flex-wrap items-center gap-2">
+            <button
+              onClick={() => onNavigateTab('water_billing')}
+              className="px-2.5 py-1 text-xs font-semibold text-emerald-700 dark:text-emerald-300 bg-emerald-50 dark:bg-emerald-950/60 hover:bg-emerald-100 rounded-md border border-emerald-200 dark:border-emerald-800 transition-colors inline-flex items-center gap-1"
+            >
+              <Receipt className="w-3.5 h-3.5" />
+              <span>Water Billing &amp; PDFs</span>
+            </button>
             <button
               onClick={() => onOpenQuickEntry('water_weekly')}
               className="px-2.5 py-1 text-xs font-semibold text-cyan-700 dark:text-cyan-400 bg-cyan-50 dark:bg-cyan-950/60 hover:bg-cyan-100 rounded-md border border-cyan-200 dark:border-cyan-800 transition-colors"

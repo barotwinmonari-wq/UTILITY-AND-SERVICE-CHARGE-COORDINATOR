@@ -192,11 +192,11 @@ export function findLastReadingForMeter(
 }
 
 const TTA_SYNC_FLAG = 'gpf_tta_sync_2026_11_12';
-const BROWNS_SYNC_FLAG = 'gpf_browns_sync_2026_11_16';
-const NAIPOSHA_KANJO_SYNC_FLAG = 'gpf_naiposha_kanjo_sync_2026_11_16';
-const NAIPOSHA_INTERNAL_SYNC_FLAG = 'gpf_naiposha_internal_sync_2026_11_16';
-const TEA_PODS_SYNC_FLAG = 'gpf_tea_pods_sync_2026_11_16';
-const PAMOJA_SYNC_FLAG = 'gpf_pamoja_sync_2026_11_16';
+const BROWNS_SYNC_FLAG = 'gpf_browns_sync_2026_11_30';
+const NAIPOSHA_KANJO_SYNC_FLAG = 'gpf_naiposha_kanjo_sync_2026_11_30';
+const NAIPOSHA_INTERNAL_SYNC_FLAG = 'gpf_naiposha_internal_sync_2026_11_30';
+const TEA_PODS_SYNC_FLAG = 'gpf_tea_pods_sync_2026_11_30';
+const PAMOJA_SYNC_FLAG = 'gpf_pamoja_sync_2026_11_30';
 const ET_NAIPOSHA_SYNC_FLAG = 'gpf_et_naiposha_sync_2026_08_20';
 
 // Initialize seed data (loads Browns Water Meter + TTA Daily Water + WRA Daily Water, clean for others)
@@ -242,7 +242,7 @@ export async function initializeStorage(forceReset = false): Promise<void> {
     localStorage.setItem(TTA_SYNC_FLAG, 'true');
   }
 
-  // Non-destructive Browns Water Meter update (5 Jan 2026 - 16 Nov 2026)
+  // Non-destructive Browns Water Meter update (5 Jan 2026 - 30 Nov 2026)
   if (!localStorage.getItem(BROWNS_SYNC_FLAG)) {
     const brownsSeedRecords = INITIAL_WATER_WEEKLY.filter(
       (item) => item.meterId === 'w-browns'
@@ -267,7 +267,7 @@ export async function initializeStorage(forceReset = false): Promise<void> {
     localStorage.setItem(BROWNS_SYNC_FLAG, 'true');
   }
 
-  // Non-destructive Naiposha Kanjo Meter update (26 Jan 2026 - 16 Nov 2026)
+  // Non-destructive Naiposha Kanjo Meter update (26 Jan 2026 - 30 Nov 2026)
   if (!localStorage.getItem(NAIPOSHA_KANJO_SYNC_FLAG)) {
     const kanjoSeedRecords = INITIAL_WATER_WEEKLY.filter(
       (item) => item.meterId === 'w-naiposha-kanjo'
@@ -294,7 +294,7 @@ export async function initializeStorage(forceReset = false): Promise<void> {
     localStorage.setItem(NAIPOSHA_KANJO_SYNC_FLAG, 'true');
   }
 
-  // Non-destructive Naiposha Kanjo Internal Meter update (2 Mar 2026 - 16 Nov 2026)
+  // Non-destructive Naiposha Kanjo Internal Meter update (2 Mar 2026 - 30 Nov 2026)
   if (!localStorage.getItem(NAIPOSHA_INTERNAL_SYNC_FLAG)) {
     const internalSeedRecords = INITIAL_WATER_WEEKLY.filter(
       (item) => item.meterId === 'w-naiposha-internal'
@@ -321,7 +321,7 @@ export async function initializeStorage(forceReset = false): Promise<void> {
     localStorage.setItem(NAIPOSHA_INTERNAL_SYNC_FLAG, 'true');
   }
 
-  // Non-destructive Tea Pods Meter update (26 Jan 2026 - 16 Nov 2026)
+  // Non-destructive Tea Pods Meter update (26 Jan 2026 - 30 Nov 2026)
   if (!localStorage.getItem(TEA_PODS_SYNC_FLAG)) {
     const teaPodsSeedRecords = INITIAL_WATER_WEEKLY.filter(
       (item) => item.meterId === 'w-tea-pods'
@@ -350,7 +350,7 @@ export async function initializeStorage(forceReset = false): Promise<void> {
     localStorage.setItem(TEA_PODS_SYNC_FLAG, 'true');
   }
 
-  // Non-destructive Project Pamoja Water Meter update (26 Jan 2026 - 16 Nov 2026)
+  // Non-destructive Project Pamoja Water Meter update (26 Jan 2026 - 30 Nov 2026)
   if (!localStorage.getItem(PAMOJA_SYNC_FLAG)) {
     const pamojaSeedRecords = INITIAL_WATER_WEEKLY.filter(
       (item) => item.meterId === 'w-project-pamoja'

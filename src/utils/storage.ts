@@ -191,7 +191,7 @@ export function findLastReadingForMeter(
   return null;
 }
 
-const TTA_SYNC_FLAG = 'gpf_tta_sync_2026_12_05';
+const TTA_SYNC_FLAG = 'gpf_tta_sync_2026_12_05_v2';
 const BROWNS_SYNC_FLAG = 'gpf_browns_sync_2026_11_30';
 const NAIPOSHA_KANJO_SYNC_FLAG = 'gpf_naiposha_kanjo_sync_2026_11_30';
 const NAIPOSHA_INTERNAL_SYNC_FLAG = 'gpf_naiposha_internal_sync_2026_11_30';

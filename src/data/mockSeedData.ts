@@ -2959,7 +2959,7 @@ export const INITIAL_WATER_DAILY: WaterDailyReading[] = [
     dayConsumption: 46,
     nightConsumption: 73,
     totalConsumption: 119,
-    runningTotal: 166,
+    runningTotal: 119,
     createdAt: new Date('2026-10-02T18:00:00').getTime(),
   },
   {
@@ -2973,8 +2973,8 @@ export const INITIAL_WATER_DAILY: WaterDailyReading[] = [
     endReading: 1948,
     dayConsumption: 25,
     nightConsumption: 1,
-    totalConsumption: 47,
-    runningTotal: 47,
+    totalConsumption: 26,
+    runningTotal: 145,
     createdAt: new Date('2026-10-03T18:00:00').getTime(),
   },
   {
@@ -2988,8 +2988,8 @@ export const INITIAL_WATER_DAILY: WaterDailyReading[] = [
     endReading: 1974,
     dayConsumption: 23,
     nightConsumption: 14,
-    totalConsumption: 39,
-    runningTotal: 86,
+    totalConsumption: 37,
+    runningTotal: 182,
     createdAt: new Date('2026-10-04T18:00:00').getTime(),
   },
   {
@@ -3001,10 +3001,10 @@ export const INITIAL_WATER_DAILY: WaterDailyReading[] = [
     endTime: '18:00:00',
     startReading: 1988,
     endReading: 2011,
-    dayConsumption: 23,
+    dayConsumption: 29,
     nightConsumption: 1,
-    totalConsumption: 24,
-    runningTotal: 229,
+    totalConsumption: 30,
+    runningTotal: 212,
     createdAt: new Date('2026-10-05T18:00:00').getTime(),
   },
   {
@@ -3019,7 +3019,7 @@ export const INITIAL_WATER_DAILY: WaterDailyReading[] = [
     dayConsumption: 29,
     nightConsumption: 0,
     totalConsumption: 29,
-    runningTotal: 258,
+    runningTotal: 241,
     createdAt: new Date('2026-10-06T18:00:00').getTime(),
   },
   {
@@ -3034,7 +3034,7 @@ export const INITIAL_WATER_DAILY: WaterDailyReading[] = [
     dayConsumption: 37,
     nightConsumption: 0,
     totalConsumption: 37,
-    runningTotal: 295,
+    runningTotal: 278,
     createdAt: new Date('2026-10-07T18:00:00').getTime(),
   },
   {
@@ -3049,7 +3049,7 @@ export const INITIAL_WATER_DAILY: WaterDailyReading[] = [
     dayConsumption: 25,
     nightConsumption: 33,
     totalConsumption: 58,
-    runningTotal: 353,
+    runningTotal: 336,
     createdAt: new Date('2026-10-08T18:00:00').getTime(),
   },
   {
@@ -3064,7 +3064,7 @@ export const INITIAL_WATER_DAILY: WaterDailyReading[] = [
     dayConsumption: 36,
     nightConsumption: 125,
     totalConsumption: 161,
-    runningTotal: 514,
+    runningTotal: 497,
     createdAt: new Date('2026-10-09T18:00:00').getTime(),
   },
   {
@@ -3079,7 +3079,7 @@ export const INITIAL_WATER_DAILY: WaterDailyReading[] = [
     dayConsumption: 26,
     nightConsumption: 127,
     totalConsumption: 153,
-    runningTotal: 667,
+    runningTotal: 650,
     createdAt: new Date('2026-10-10T18:00:00').getTime(),
   },
   {
@@ -3094,7 +3094,7 @@ export const INITIAL_WATER_DAILY: WaterDailyReading[] = [
     dayConsumption: 30,
     nightConsumption: 10,
     totalConsumption: 40,
-    runningTotal: 707,
+    runningTotal: 690,
     createdAt: new Date('2026-10-11T18:00:00').getTime(),
   },
   {
@@ -3109,7 +3109,7 @@ export const INITIAL_WATER_DAILY: WaterDailyReading[] = [
     dayConsumption: 0,
     nightConsumption: 11,
     totalConsumption: 11,
-    runningTotal: 718,
+    runningTotal: 701,
     createdAt: new Date('2026-10-12T18:00:00').getTime(),
   },
   {
@@ -3124,7 +3124,7 @@ export const INITIAL_WATER_DAILY: WaterDailyReading[] = [
     dayConsumption: 0,
     nightConsumption: 53,
     totalConsumption: 53,
-    runningTotal: 771,
+    runningTotal: 754,
     createdAt: new Date('2026-10-13T18:00:00').getTime(),
   },
   {
@@ -3139,7 +3139,7 @@ export const INITIAL_WATER_DAILY: WaterDailyReading[] = [
     dayConsumption: 45,
     nightConsumption: 91,
     totalConsumption: 136,
-    runningTotal: 907,
+    runningTotal: 890,
     createdAt: new Date('2026-10-14T18:00:00').getTime(),
   },
   {
@@ -3154,7 +3154,7 @@ export const INITIAL_WATER_DAILY: WaterDailyReading[] = [
     dayConsumption: 0,
     nightConsumption: 40,
     totalConsumption: 40,
-    runningTotal: 947,
+    runningTotal: 930,
     createdAt: new Date('2026-10-15T18:00:00').getTime(),
   },
   {
@@ -3169,7 +3169,7 @@ export const INITIAL_WATER_DAILY: WaterDailyReading[] = [
     dayConsumption: 4,
     nightConsumption: 0,
     totalConsumption: 4,
-    runningTotal: 951,
+    runningTotal: 934,
     createdAt: new Date('2026-10-16T18:00:00').getTime(),
   },
   {
@@ -3184,7 +3184,7 @@ export const INITIAL_WATER_DAILY: WaterDailyReading[] = [
     dayConsumption: 32,
     nightConsumption: 8,
     totalConsumption: 40,
-    runningTotal: 991,
+    runningTotal: 974,
     createdAt: new Date('2026-10-17T18:00:00').getTime(),
   },
   {
@@ -3199,7 +3199,7 @@ export const INITIAL_WATER_DAILY: WaterDailyReading[] = [
     dayConsumption: 26,
     nightConsumption: 19,
     totalConsumption: 45,
-    runningTotal: 1036,
+    runningTotal: 1019,
     createdAt: new Date('2026-10-18T18:00:00').getTime(),
   },
   {
@@ -3214,7 +3214,7 @@ export const INITIAL_WATER_DAILY: WaterDailyReading[] = [
     dayConsumption: 33,
     nightConsumption: 61,
     totalConsumption: 94,
-    runningTotal: 1130,
+    runningTotal: 1113,
     createdAt: new Date('2026-10-19T18:00:00').getTime(),
   },
   {
@@ -3229,7 +3229,7 @@ export const INITIAL_WATER_DAILY: WaterDailyReading[] = [
     dayConsumption: 10,
     nightConsumption: 32,
     totalConsumption: 42,
-    runningTotal: 1172,
+    runningTotal: 1155,
     createdAt: new Date('2026-10-20T18:00:00').getTime(),
   },
   {
@@ -3244,7 +3244,7 @@ export const INITIAL_WATER_DAILY: WaterDailyReading[] = [
     dayConsumption: 56,
     nightConsumption: 9,
     totalConsumption: 65,
-    runningTotal: 1237,
+    runningTotal: 1220,
     createdAt: new Date('2026-10-21T18:00:00').getTime(),
   },
   {
@@ -3259,7 +3259,7 @@ export const INITIAL_WATER_DAILY: WaterDailyReading[] = [
     dayConsumption: 41,
     nightConsumption: 2,
     totalConsumption: 43,
-    runningTotal: 1280,
+    runningTotal: 1263,
     createdAt: new Date('2026-10-22T18:00:00').getTime(),
   },
   {
@@ -3274,7 +3274,7 @@ export const INITIAL_WATER_DAILY: WaterDailyReading[] = [
     dayConsumption: 51,
     nightConsumption: 58,
     totalConsumption: 109,
-    runningTotal: 1389,
+    runningTotal: 1372,
     createdAt: new Date('2026-10-23T18:00:00').getTime(),
   },
   {
@@ -3289,7 +3289,7 @@ export const INITIAL_WATER_DAILY: WaterDailyReading[] = [
     dayConsumption: 0,
     nightConsumption: 68,
     totalConsumption: 68,
-    runningTotal: 1457,
+    runningTotal: 1440,
     createdAt: new Date('2026-10-24T18:00:00').getTime(),
   },
   {
@@ -3304,7 +3304,7 @@ export const INITIAL_WATER_DAILY: WaterDailyReading[] = [
     dayConsumption: 0,
     nightConsumption: 25,
     totalConsumption: 25,
-    runningTotal: 1482,
+    runningTotal: 1465,
     createdAt: new Date('2026-10-25T18:00:00').getTime(),
   },
   {
@@ -3319,7 +3319,7 @@ export const INITIAL_WATER_DAILY: WaterDailyReading[] = [
     dayConsumption: 39,
     nightConsumption: 1,
     totalConsumption: 40,
-    runningTotal: 1522,
+    runningTotal: 1505,
     createdAt: new Date('2026-10-26T18:00:00').getTime(),
   },
   {
@@ -3334,7 +3334,7 @@ export const INITIAL_WATER_DAILY: WaterDailyReading[] = [
     dayConsumption: 74,
     nightConsumption: 115,
     totalConsumption: 189,
-    runningTotal: 1711,
+    runningTotal: 1694,
     createdAt: new Date('2026-10-27T18:00:00').getTime(),
   },
   {
@@ -3349,7 +3349,7 @@ export const INITIAL_WATER_DAILY: WaterDailyReading[] = [
     dayConsumption: 35,
     nightConsumption: 1,
     totalConsumption: 36,
-    runningTotal: 1747,
+    runningTotal: 1730,
     createdAt: new Date('2026-10-28T18:00:00').getTime(),
   },
   {
@@ -3364,7 +3364,7 @@ export const INITIAL_WATER_DAILY: WaterDailyReading[] = [
     dayConsumption: 21,
     nightConsumption: 0,
     totalConsumption: 21,
-    runningTotal: 1768,
+    runningTotal: 1751,
     createdAt: new Date('2026-10-29T18:00:00').getTime(),
   },
   {
@@ -3379,7 +3379,7 @@ export const INITIAL_WATER_DAILY: WaterDailyReading[] = [
     dayConsumption: 0,
     nightConsumption: 0,
     totalConsumption: 0,
-    runningTotal: 1768,
+    runningTotal: 1751,
     createdAt: new Date('2026-10-31T18:00:00').getTime(),
   },
   {
@@ -3394,7 +3394,7 @@ export const INITIAL_WATER_DAILY: WaterDailyReading[] = [
     dayConsumption: 0,
     nightConsumption: 16,
     totalConsumption: 16,
-    runningTotal: 1784,
+    runningTotal: 1767,
     createdAt: new Date('2026-11-01T18:00:00').getTime(),
   },
   {
@@ -3409,7 +3409,7 @@ export const INITIAL_WATER_DAILY: WaterDailyReading[] = [
     dayConsumption: 0,
     nightConsumption: 0,
     totalConsumption: 0,
-    runningTotal: 1784,
+    runningTotal: 1767,
     createdAt: new Date('2026-11-02T18:00:00').getTime(),
   },
   {
@@ -3424,7 +3424,7 @@ export const INITIAL_WATER_DAILY: WaterDailyReading[] = [
     dayConsumption: 0,
     nightConsumption: 0,
     totalConsumption: 0,
-    runningTotal: 1784,
+    runningTotal: 1767,
     createdAt: new Date('2026-11-03T18:00:00').getTime(),
   },
   {
@@ -3439,7 +3439,7 @@ export const INITIAL_WATER_DAILY: WaterDailyReading[] = [
     dayConsumption: 0,
     nightConsumption: 0,
     totalConsumption: 0,
-    runningTotal: 1784,
+    runningTotal: 1767,
     createdAt: new Date('2026-11-04T18:00:00').getTime(),
   },
   {
@@ -3454,7 +3454,7 @@ export const INITIAL_WATER_DAILY: WaterDailyReading[] = [
     dayConsumption: 37,
     nightConsumption: 1,
     totalConsumption: 38,
-    runningTotal: 1822,
+    runningTotal: 1805,
     createdAt: new Date('2026-11-05T18:00:00').getTime(),
   },
   {
@@ -3469,7 +3469,7 @@ export const INITIAL_WATER_DAILY: WaterDailyReading[] = [
     dayConsumption: 41,
     nightConsumption: 0,
     totalConsumption: 41,
-    runningTotal: 1863,
+    runningTotal: 1846,
     createdAt: new Date('2026-11-06T18:00:00').getTime(),
   },
   {
@@ -3484,7 +3484,7 @@ export const INITIAL_WATER_DAILY: WaterDailyReading[] = [
     dayConsumption: 0,
     nightConsumption: 0,
     totalConsumption: 0,
-    runningTotal: 1863,
+    runningTotal: 1846,
     createdAt: new Date('2026-11-07T18:00:00').getTime(),
   },
   {
@@ -3499,7 +3499,7 @@ export const INITIAL_WATER_DAILY: WaterDailyReading[] = [
     dayConsumption: 0,
     nightConsumption: 0,
     totalConsumption: 0,
-    runningTotal: 1863,
+    runningTotal: 1846,
     createdAt: new Date('2026-11-08T18:00:00').getTime(),
   },
   {
@@ -3514,7 +3514,7 @@ export const INITIAL_WATER_DAILY: WaterDailyReading[] = [
     dayConsumption: 0,
     nightConsumption: 0,
     totalConsumption: 0,
-    runningTotal: 1863,
+    runningTotal: 1846,
     createdAt: new Date('2026-11-09T18:00:00').getTime(),
   },
   {
@@ -3529,7 +3529,7 @@ export const INITIAL_WATER_DAILY: WaterDailyReading[] = [
     dayConsumption: 34,
     nightConsumption: 14,
     totalConsumption: 48,
-    runningTotal: 1911,
+    runningTotal: 1894,
     notes: 'Night consumption (14 m³) calculated to 11/11 morning start (3694)',
     createdAt: new Date('2026-11-10T18:00:00').getTime(),
   },
@@ -3545,7 +3545,7 @@ export const INITIAL_WATER_DAILY: WaterDailyReading[] = [
     dayConsumption: 27,
     nightConsumption: 0,
     totalConsumption: 27,
-    runningTotal: 1938,
+    runningTotal: 1921,
     createdAt: new Date('2026-11-11T18:00:00').getTime(),
   },
   {
@@ -3560,7 +3560,7 @@ export const INITIAL_WATER_DAILY: WaterDailyReading[] = [
     dayConsumption: 0,
     nightConsumption: 0,
     totalConsumption: 0,
-    runningTotal: 1938,
+    runningTotal: 1921,
     createdAt: new Date('2026-11-12T18:00:00').getTime(),
   },
   {
@@ -3575,7 +3575,7 @@ export const INITIAL_WATER_DAILY: WaterDailyReading[] = [
     dayConsumption: 0,
     nightConsumption: 0,
     totalConsumption: 0,
-    runningTotal: 1938,
+    runningTotal: 1921,
     createdAt: new Date('2026-11-13T18:00:00').getTime(),
   },
   {
@@ -3590,7 +3590,7 @@ export const INITIAL_WATER_DAILY: WaterDailyReading[] = [
     dayConsumption: 0,
     nightConsumption: 0,
     totalConsumption: 0,
-    runningTotal: 1938,
+    runningTotal: 1921,
     createdAt: new Date('2026-11-14T18:00:00').getTime(),
   },
   {
@@ -3605,7 +3605,7 @@ export const INITIAL_WATER_DAILY: WaterDailyReading[] = [
     dayConsumption: 0,
     nightConsumption: 35,
     totalConsumption: 35,
-    runningTotal: 1973,
+    runningTotal: 1956,
     createdAt: new Date('2026-11-15T18:00:00').getTime(),
   },
   {
@@ -3620,7 +3620,7 @@ export const INITIAL_WATER_DAILY: WaterDailyReading[] = [
     dayConsumption: 0,
     nightConsumption: 0,
     totalConsumption: 0,
-    runningTotal: 1973,
+    runningTotal: 1956,
     createdAt: new Date('2026-11-16T18:00:00').getTime(),
   },
   {
@@ -3635,7 +3635,7 @@ export const INITIAL_WATER_DAILY: WaterDailyReading[] = [
     dayConsumption: 0,
     nightConsumption: 0,
     totalConsumption: 0,
-    runningTotal: 1973,
+    runningTotal: 1956,
     createdAt: new Date('2026-11-17T18:00:00').getTime(),
   },
   {
@@ -3650,7 +3650,7 @@ export const INITIAL_WATER_DAILY: WaterDailyReading[] = [
     dayConsumption: 15,
     nightConsumption: 4,
     totalConsumption: 19,
-    runningTotal: 1992,
+    runningTotal: 1975,
     createdAt: new Date('2026-11-18T18:00:00').getTime(),
   },
   {
@@ -3665,7 +3665,7 @@ export const INITIAL_WATER_DAILY: WaterDailyReading[] = [
     dayConsumption: 0,
     nightConsumption: 0,
     totalConsumption: 0,
-    runningTotal: 1992,
+    runningTotal: 1975,
     createdAt: new Date('2026-11-19T18:00:00').getTime(),
   },
   {
@@ -3680,7 +3680,7 @@ export const INITIAL_WATER_DAILY: WaterDailyReading[] = [
     dayConsumption: 0,
     nightConsumption: 0,
     totalConsumption: 0,
-    runningTotal: 1992,
+    runningTotal: 1975,
     createdAt: new Date('2026-11-20T18:00:00').getTime(),
   },
   {
@@ -3695,7 +3695,7 @@ export const INITIAL_WATER_DAILY: WaterDailyReading[] = [
     dayConsumption: 0,
     nightConsumption: 0,
     totalConsumption: 0,
-    runningTotal: 1992,
+    runningTotal: 1975,
     createdAt: new Date('2026-11-21T18:00:00').getTime(),
   },
   {
@@ -3710,7 +3710,7 @@ export const INITIAL_WATER_DAILY: WaterDailyReading[] = [
     dayConsumption: 0,
     nightConsumption: 0,
     totalConsumption: 0,
-    runningTotal: 1992,
+    runningTotal: 1975,
     createdAt: new Date('2026-11-22T18:00:00').getTime(),
   },
   {
@@ -3725,7 +3725,7 @@ export const INITIAL_WATER_DAILY: WaterDailyReading[] = [
     dayConsumption: 0,
     nightConsumption: 0,
     totalConsumption: 0,
-    runningTotal: 1992,
+    runningTotal: 1975,
     createdAt: new Date('2026-11-23T18:00:00').getTime(),
   },
   {
@@ -3740,7 +3740,7 @@ export const INITIAL_WATER_DAILY: WaterDailyReading[] = [
     dayConsumption: 0,
     nightConsumption: 0,
     totalConsumption: 0,
-    runningTotal: 1992,
+    runningTotal: 1975,
     createdAt: new Date('2026-11-24T18:00:00').getTime(),
   },
   {
@@ -3755,7 +3755,7 @@ export const INITIAL_WATER_DAILY: WaterDailyReading[] = [
     dayConsumption: 0,
     nightConsumption: 0,
     totalConsumption: 0,
-    runningTotal: 1992,
+    runningTotal: 1975,
     createdAt: new Date('2026-11-25T18:00:00').getTime(),
   },
   {
@@ -3770,7 +3770,7 @@ export const INITIAL_WATER_DAILY: WaterDailyReading[] = [
     dayConsumption: 0,
     nightConsumption: 0,
     totalConsumption: 0,
-    runningTotal: 1992,
+    runningTotal: 1975,
     createdAt: new Date('2026-11-26T18:00:00').getTime(),
   },
   {
@@ -3785,7 +3785,7 @@ export const INITIAL_WATER_DAILY: WaterDailyReading[] = [
     dayConsumption: 0,
     nightConsumption: 0,
     totalConsumption: 0,
-    runningTotal: 1992,
+    runningTotal: 1975,
     createdAt: new Date('2026-11-27T18:00:00').getTime(),
   },
   {
@@ -3800,7 +3800,7 @@ export const INITIAL_WATER_DAILY: WaterDailyReading[] = [
     dayConsumption: 0,
     nightConsumption: 0,
     totalConsumption: 0,
-    runningTotal: 1992,
+    runningTotal: 1975,
     createdAt: new Date('2026-11-28T18:00:00').getTime(),
   },
   {
@@ -3815,7 +3815,7 @@ export const INITIAL_WATER_DAILY: WaterDailyReading[] = [
     dayConsumption: 0,
     nightConsumption: 0,
     totalConsumption: 0,
-    runningTotal: 1992,
+    runningTotal: 1975,
     createdAt: new Date('2026-11-29T18:00:00').getTime(),
   },
   {
@@ -3830,7 +3830,7 @@ export const INITIAL_WATER_DAILY: WaterDailyReading[] = [
     dayConsumption: 0,
     nightConsumption: 0,
     totalConsumption: 0,
-    runningTotal: 1992,
+    runningTotal: 1975,
     createdAt: new Date('2026-11-30T18:00:00').getTime(),
   },
   {
@@ -3845,7 +3845,7 @@ export const INITIAL_WATER_DAILY: WaterDailyReading[] = [
     dayConsumption: 0,
     nightConsumption: 0,
     totalConsumption: 0,
-    runningTotal: 1992,
+    runningTotal: 1975,
     createdAt: new Date('2026-12-01T18:00:00').getTime(),
   },
   {
@@ -3860,7 +3860,7 @@ export const INITIAL_WATER_DAILY: WaterDailyReading[] = [
     dayConsumption: 0,
     nightConsumption: 250,
     totalConsumption: 250,
-    runningTotal: 2242,
+    runningTotal: 2225,
     createdAt: new Date('2026-12-02T18:00:00').getTime(),
   },
   {
@@ -3875,7 +3875,7 @@ export const INITIAL_WATER_DAILY: WaterDailyReading[] = [
     dayConsumption: 0,
     nightConsumption: 27,
     totalConsumption: 27,
-    runningTotal: 2269,
+    runningTotal: 2252,
     createdAt: new Date('2026-12-03T18:00:00').getTime(),
   },
   {
@@ -3890,7 +3890,7 @@ export const INITIAL_WATER_DAILY: WaterDailyReading[] = [
     dayConsumption: 0,
     nightConsumption: 38,
     totalConsumption: 38,
-    runningTotal: 2307,
+    runningTotal: 2290,
     createdAt: new Date('2026-12-04T18:00:00').getTime(),
   },
   {
@@ -3905,7 +3905,7 @@ export const INITIAL_WATER_DAILY: WaterDailyReading[] = [
     dayConsumption: 0,
     nightConsumption: 0,
     totalConsumption: 0,
-    runningTotal: 2307,
+    runningTotal: 2290,
     notes: 'Day reading 4090 recorded; night reading pending',
     createdAt: new Date('2026-12-05T18:00:00').getTime(),
   },

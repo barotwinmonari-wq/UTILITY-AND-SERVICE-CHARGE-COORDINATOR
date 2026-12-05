@@ -191,7 +191,7 @@ export function findLastReadingForMeter(
   return null;
 }
 
-const TTA_SYNC_FLAG = 'gpf_tta_sync_2026_11_12';
+const TTA_SYNC_FLAG = 'gpf_tta_sync_2026_12_05';
 const BROWNS_SYNC_FLAG = 'gpf_browns_sync_2026_11_30';
 const NAIPOSHA_KANJO_SYNC_FLAG = 'gpf_naiposha_kanjo_sync_2026_11_30';
 const NAIPOSHA_INTERNAL_SYNC_FLAG = 'gpf_naiposha_internal_sync_2026_11_30';
@@ -215,7 +215,7 @@ export async function initializeStorage(forceReset = false): Promise<void> {
     return;
   }
 
-  // Non-destructive TTA Water Meter update (05/10/2026 - 12/11/2026)
+  // Non-destructive TTA Water Meter update (02/10/2026 - 05/12/2026)
   if (!localStorage.getItem(TTA_SYNC_FLAG)) {
     const ttaSeedRecords = INITIAL_WATER_DAILY.filter(
       (item) => item.meterId === 'wd-tta'

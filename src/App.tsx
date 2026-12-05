@@ -12,6 +12,7 @@ import { ElectricityPrepaidSection } from './components/ElectricityPrepaidSectio
 import { MeterRegistryManager } from './components/MeterRegistryManager';
 import { ReadingEntryModal } from './components/ReadingEntryModal';
 import { GoogleSheetsSettings } from './components/GoogleSheetsSettings';
+import { ExecutiveReportModal } from './components/ExecutiveReportModal';
 
 import {
   WaterWeeklyReading,
@@ -74,7 +75,7 @@ import {
   restoreBuiltInMeter,
   subscribeMeterRegistryChange,
 } from './utils/meterRegistry';
-import { RotateCcw, Check, Download, Trash2 } from 'lucide-react';
+import { RotateCcw, Check, Download, Trash2, FileText } from 'lucide-react';
 
 export default function App() {
   const [activeTab, setActiveTab] = useState<NavTab>('dashboard');
@@ -113,6 +114,7 @@ export default function App() {
   const [isModalOpen, setIsModalOpen] = useState<boolean>(false);
   const [modalCategory, setModalCategory] = useState<MeterCategory>('water_weekly');
   const [modalMeterId, setModalMeterId] = useState<string | undefined>(undefined);
+  const [isReportModalOpen, setIsReportModalOpen] = useState<boolean>(false);
 
   // Toast feedback
   const [toastMessage, setToastMessage] = useState<string | null>(null);
@@ -522,6 +524,7 @@ export default function App() {
                 onOpenQuickEntry={handleOpenQuickEntry}
                 onNavigateTab={setActiveTab}
                 onExportExcel={handleExportExcel}
+                onOpenReport={() => setIsReportModalOpen(true)}
               />
             )}
 
@@ -644,6 +647,18 @@ export default function App() {
         onClose={() => setIsModalOpen(false)}
       />
 
+      {/* Executive Utility Report Preview & PDF Export Modal */}
+      <ExecutiveReportModal
+        isOpen={isReportModalOpen}
+        onClose={() => setIsReportModalOpen(false)}
+        meters={activeMeters}
+        weeklyWater={weeklyWater}
+        dailyWater={dailyWater}
+        postpaidPower={postpaidPower}
+        prepaidTokens={prepaidTokens}
+        onNotify={showToast}
+      />
+
       {/* Footer */}
       <footer className="border-t border-slate-200 dark:border-slate-800/80 bg-white dark:bg-slate-900 py-4 mt-12 text-xs text-slate-500 dark:text-slate-400">
         <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 flex flex-col sm:flex-row items-center justify-between gap-3">
@@ -657,10 +672,18 @@ export default function App() {
           <div className="flex items-center gap-3 text-[11px]">
             <button
               onClick={handleExportExcel}
-              className="hover:text-emerald-600 transition-colors flex items-center gap-1 font-medium"
+              className="hover:text-emerald-600 transition-colors flex items-center gap-1 font-medium cursor-pointer"
             >
               <Download className="w-3.5 h-3.5" />
               <span>Export .xlsx</span>
+            </button>
+            <span>·</span>
+            <button
+              onClick={() => setIsReportModalOpen(true)}
+              className="hover:text-emerald-600 transition-colors flex items-center gap-1 font-semibold text-slate-700 dark:text-slate-200 cursor-pointer"
+            >
+              <FileText className="w-3.5 h-3.5 text-emerald-600" />
+              <span>Report</span>
             </button>
             <span>·</span>
             <button

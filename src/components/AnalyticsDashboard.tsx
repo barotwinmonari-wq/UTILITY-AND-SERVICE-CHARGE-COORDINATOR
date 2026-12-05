@@ -18,6 +18,7 @@ import {
   ChevronRight,
   PieChart,
   Filter,
+  FileText,
 } from 'lucide-react';
 import {
   WaterWeeklyReading,
@@ -48,6 +49,7 @@ interface AnalyticsDashboardProps {
   onOpenQuickEntry: (category?: MeterCategory, meterId?: string) => void;
   onNavigateTab: (tab: any) => void;
   onExportExcel: () => void;
+  onOpenReport: () => void;
 }
 
 export const AnalyticsDashboard: React.FC<AnalyticsDashboardProps> = ({
@@ -59,6 +61,7 @@ export const AnalyticsDashboard: React.FC<AnalyticsDashboardProps> = ({
   onOpenQuickEntry,
   onNavigateTab,
   onExportExcel,
+  onOpenReport,
 }) => {
   const activeMeters = meters ?? getActiveMetersCatalog();
   const waterMetersCount = activeMeters.filter((m) =>
@@ -177,9 +180,16 @@ export const AnalyticsDashboard: React.FC<AnalyticsDashboardProps> = ({
             </button>
             <button
               onClick={onExportExcel}
-              className="px-4 py-2 text-xs font-semibold text-white bg-slate-800/80 hover:bg-slate-700 rounded-lg transition-colors border border-slate-700"
+              className="px-4 py-2 text-xs font-semibold text-white bg-slate-800/80 hover:bg-slate-700 rounded-lg transition-colors border border-slate-700 whitespace-nowrap shrink-0 cursor-pointer"
             >
               Download Full Excel (.xlsx)
+            </button>
+            <button
+              onClick={onOpenReport}
+              className="px-4 py-2 text-xs font-bold text-slate-950 bg-white hover:bg-slate-100 rounded-lg transition-colors border border-white/80 flex items-center gap-1.5 shadow-xs whitespace-nowrap shrink-0 cursor-pointer"
+            >
+              <FileText className="w-3.5 h-3.5 text-emerald-700" />
+              <span>Report</span>
             </button>
           </div>
         </div>

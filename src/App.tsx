@@ -90,6 +90,7 @@ import {
 import {
   CalendarMappingSettings,
   createPosSaleRecord,
+  EXPERIENCE_STORAGE_KEYS,
   fetchAllEbikeBookings,
   fetchAllGuides,
   fetchAllPosSales,
@@ -105,6 +106,13 @@ import {
   removeSensoryBooking,
   saveGuideProfile,
   saveLocalCalendarMapping,
+  sortEbikeBookingsList,
+  sortSensoryBookingsList,
+  subscribeEbikeBookings,
+  subscribeGuides,
+  subscribePosSales,
+  subscribeProducts,
+  subscribeSensoryBookings,
   upsertEbikeBooking,
   upsertProduct,
   upsertSensoryBooking,
@@ -284,12 +292,46 @@ export default function App() {
     reloadExperiencesData();
   }, [reloadExperiencesData]);
 
-  // Re-sync Firestore records when auth user changes
+  // Re-sync Firestore records and attach real-time listeners (live across devices & tabs)
   useEffect(() => {
+    const unsubGuides = subscribeGuides(setGuides);
+    const unsubProducts = subscribeProducts(setSensoryProducts);
+    const unsubSensory = subscribeSensoryBookings(setSensoryBookings);
+    const unsubPos = subscribePosSales(setPosSales);
+    const unsubEbikes = subscribeEbikeBookings(setEbikeBookings);
+
     if (currentUser) {
       reloadExperiencesData();
     }
+
+    return () => {
+      unsubGuides();
+      unsubProducts();
+      unsubSensory();
+      unsubPos();
+      unsubEbikes();
+    };
   }, [currentUser, reloadExperiencesData]);
+
+  // Real-time cross-tab sync via localStorage storage events
+  useEffect(() => {
+    const handleStorage = (e: StorageEvent) => {
+      if (!e.key) return;
+      if (e.key === EXPERIENCE_STORAGE_KEYS.EBIKE_BOOKINGS) {
+        setEbikeBookings(sortEbikeBookingsList(getLocalEbikeBookings()));
+      } else if (e.key === EXPERIENCE_STORAGE_KEYS.SG_BOOKINGS) {
+        setSensoryBookings(sortSensoryBookingsList(getLocalSensoryBookings()));
+      } else if (e.key === EXPERIENCE_STORAGE_KEYS.SG_POS_SALES) {
+        setPosSales(getLocalPosSales());
+      } else if (e.key === EXPERIENCE_STORAGE_KEYS.SG_PRODUCTS) {
+        setSensoryProducts(getLocalProducts());
+      } else if (e.key === EXPERIENCE_STORAGE_KEYS.GUIDES) {
+        setGuides(getLocalGuides());
+      }
+    };
+    window.addEventListener('storage', handleStorage);
+    return () => window.removeEventListener('storage', handleStorage);
+  }, []);
 
   // Subscribe to dynamic meter registry changes (local + Firestore)
   useEffect(() => {
@@ -555,29 +597,63 @@ export default function App() {
     booking: EbikeBooking,
     crossLinkedSensory?: SensoryGardenBooking
   ) => {
-    const updatedEbikes = await upsertEbikeBooking(booking);
-    setEbikeBookings(updatedEbikes);
+    // Immediately reflect the new/updated booking in live UI state
+    setEbikeBookings((prev) =>
+      sortEbikeBookingsList([
+        booking,
+        ...prev.filter((item) => item.id !== booking.id),
+      ])
+    );
     if (crossLinkedSensory) {
-      const updatedSensory = await upsertSensoryBooking(crossLinkedSensory);
-      setSensoryBookings(updatedSensory);
-      showToast(
-        `Saved E-Bike booking & cross-linked Sensory Garden tour for ${booking.clientName}`
+      setSensoryBookings((prev) =>
+        sortSensoryBookingsList([
+          crossLinkedSensory,
+          ...prev.filter((item) => item.id !== crossLinkedSensory.id),
+        ])
       );
-    } else {
-      showToast(`Saved E-Bike booking for ${booking.clientName}`);
+    }
+
+    try {
+      const updatedEbikes = await upsertEbikeBooking(booking);
+      setEbikeBookings(sortEbikeBookingsList(updatedEbikes));
+      if (crossLinkedSensory) {
+        const updatedSensory = await upsertSensoryBooking(crossLinkedSensory);
+        setSensoryBookings(sortSensoryBookingsList(updatedSensory));
+        showToast(
+          `Saved E-Bike booking & cross-linked Sensory Garden tour for ${booking.clientName}`
+        );
+      } else {
+        showToast(`Saved E-Bike booking for ${booking.clientName}`);
+      }
+    } catch (err) {
+      console.warn('E-Bike booking cloud sync warning:', err);
+      showToast(
+        `Saved ${booking.clientName} on this device (cloud sync will retry when online).`
+      );
     }
   };
 
   const handleDeleteEbikeBooking = async (booking: EbikeBooking) => {
-    const updatedEbikes = await removeEbikeBooking(booking.id);
-    setEbikeBookings(updatedEbikes);
+    setEbikeBookings((prev) => prev.filter((item) => item.id !== booking.id));
     if (booking.linkedSensoryBookingId) {
-      const updatedSensory = await removeSensoryBooking(
-        booking.linkedSensoryBookingId
+      setSensoryBookings((prev) =>
+        prev.filter((item) => item.id !== booking.linkedSensoryBookingId)
       );
-      setSensoryBookings(updatedSensory);
     }
-    showToast('E-Bike booking removed');
+    try {
+      const updatedEbikes = await removeEbikeBooking(booking.id);
+      setEbikeBookings(sortEbikeBookingsList(updatedEbikes));
+      if (booking.linkedSensoryBookingId) {
+        const updatedSensory = await removeSensoryBooking(
+          booking.linkedSensoryBookingId
+        );
+        setSensoryBookings(sortSensoryBookingsList(updatedSensory));
+      }
+      showToast('E-Bike booking removed');
+    } catch (err) {
+      console.warn('E-Bike booking cloud delete warning:', err);
+      showToast('Removed locally (cloud sync pending).');
+    }
   };
 
   // --- Dynamic Meter Management (Utility Division) ---

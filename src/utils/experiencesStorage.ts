@@ -5,6 +5,7 @@ import {
   getDoc,
   getDocs,
   limit,
+  onSnapshot,
   query,
   serverTimestamp,
   setDoc,
@@ -36,6 +37,15 @@ const LS_SG_PRODUCTS = 'sg_products_v1';
 const LS_SG_POS_SALES = 'sg_pos_sales_v1';
 const LS_EBIKE_BOOKINGS = 'ebike_bookings_v1';
 const LS_CAL_SETTINGS = 'sg_le_calendar_settings_v1';
+
+export const EXPERIENCE_STORAGE_KEYS = {
+  GUIDES: LS_GUIDES,
+  SG_BOOKINGS: LS_SG_BOOKINGS,
+  SG_PRODUCTS: LS_SG_PRODUCTS,
+  SG_POS_SALES: LS_SG_POS_SALES,
+  EBIKE_BOOKINGS: LS_EBIKE_BOOKINGS,
+  CAL_SETTINGS: LS_CAL_SETTINGS,
+} as const;
 
 export interface CalendarMappingSettings {
   sensoryCalendarId: string;
@@ -626,4 +636,290 @@ export async function removeEbikeBooking(id: string): Promise<EbikeBooking[]> {
     }
   }
   return next;
+}
+
+// --- Real-Time Firestore Subscriptions ---
+
+export function sortEbikeBookingsList(list: EbikeBooking[]): EbikeBooking[] {
+  return [...list].sort((a, b) => {
+    const dateDiff = b.rideDate.localeCompare(a.rideDate);
+    if (dateDiff !== 0) return dateDiff;
+    return (b.createdAtMs || 0) - (a.createdAtMs || 0);
+  });
+}
+
+export function sortSensoryBookingsList(
+  list: SensoryGardenBooking[]
+): SensoryGardenBooking[] {
+  return [...list].sort((a, b) => {
+    const dateDiff = b.visitDate.localeCompare(a.visitDate);
+    if (dateDiff !== 0) return dateDiff;
+    return (b.createdAtMs || 0) - (a.createdAtMs || 0);
+  });
+}
+
+export function subscribeGuides(
+  onData: (guides: GuideProfile[]) => void,
+  onError?: (err: Error) => void
+): () => void {
+  const q = query(collection(db, 'guides'), limit(100));
+  return onSnapshot(
+    q,
+    (snap) => {
+      const byId = new Map<string, GuideProfile>();
+      DEFAULT_GUIDES.forEach((g) =>
+        byId.set(g.id, { ...g, divisions: [...g.divisions] })
+      );
+      getLocalGuides()
+        .filter((g) => !g.createdByUid && !DEFAULT_GUIDE_BY_ID.has(g.id))
+        .forEach((g) => byId.set(g.id, normalizeGuideEntry(g)));
+      snap.forEach((docSnap) => {
+        const d = docSnap.data();
+        if (typeof d.id === 'string' && typeof d.name === 'string') {
+          byId.set(
+            d.id,
+            normalizeGuideEntry({
+              id: d.id,
+              name: d.name,
+              divisions: Array.isArray(d.divisions)
+                ? d.divisions
+                : ['sensory_garden'],
+              isActive: d.isActive ?? true,
+              isDefault: Boolean(d.isDefault),
+              createdByUid: d.createdByUid,
+            })
+          );
+        }
+      });
+      const merged = Array.from(byId.values());
+      writeLocalList(LS_GUIDES, merged);
+      onData(merged);
+    },
+    (err) => {
+      if (onError) onError(err);
+      else console.warn('Guides realtime subscription warning:', err);
+    }
+  );
+}
+
+export function subscribeProducts(
+  onData: (products: SensoryProduct[]) => void,
+  onError?: (err: Error) => void
+): () => void {
+  const q = query(collection(db, 'sg_products'), limit(150));
+  return onSnapshot(
+    q,
+    (snap) => {
+      const byId = new Map<string, SensoryProduct>();
+      DEFAULT_SENSORY_PRODUCTS.forEach((p) => byId.set(p.id, p));
+      getLocalProducts()
+        .filter((p) => !p.createdByUid)
+        .forEach((p) => byId.set(p.id, p));
+      snap.forEach((docSnap) => {
+        const d = docSnap.data();
+        if (typeof d.id === 'string' && typeof d.name === 'string') {
+          byId.set(d.id, {
+            id: d.id,
+            name: d.name,
+            category: d.category,
+            unitLabel: d.unitLabel,
+            priceKsh: Number(d.priceKsh || 0),
+            stockQty: Number(d.stockQty || 0),
+            lowStockThreshold: Number(d.lowStockThreshold || 5),
+            variants: Array.isArray(d.variants) ? d.variants : undefined,
+            variantStock: d.variantStock || undefined,
+            notes: d.notes || undefined,
+            isActive: d.isActive ?? true,
+            lastRestockAt:
+              typeof d.lastRestockAt === 'number' ? d.lastRestockAt : undefined,
+            createdByUid: d.createdByUid,
+          });
+        }
+      });
+      const merged = Array.from(byId.values());
+      writeLocalList(LS_SG_PRODUCTS, merged);
+      onData(merged);
+    },
+    (err) => {
+      if (onError) onError(err);
+      else console.warn('Products realtime subscription warning:', err);
+    }
+  );
+}
+
+export function subscribeSensoryBookings(
+  onData: (bookings: SensoryGardenBooking[]) => void,
+  onError?: (err: Error) => void
+): () => void {
+  if (!canWriteFirestore()) return () => {};
+  const uid = fbAuth.currentUser!.uid;
+  const q = isCurrentAuthOwner()
+    ? query(collection(db, 'sg_bookings'), limit(250))
+    : query(
+        collection(db, 'sg_bookings'),
+        where('createdByUid', '==', uid),
+        limit(250)
+      );
+  return onSnapshot(
+    q,
+    (snap) => {
+      const byId = new Map<string, SensoryGardenBooking>();
+      getLocalSensoryBookings()
+        .filter((b) => !b.createdByUid)
+        .forEach((b) => byId.set(b.id, b));
+      snap.forEach((docSnap) => {
+        const d = docSnap.data();
+        byId.set(d.id, {
+          id: d.id,
+          clientName: d.clientName,
+          clientPhone: d.clientPhone,
+          clientEmail: d.clientEmail,
+          visitDate: d.visitDate,
+          startTime: d.startTime,
+          endTime: d.endTime,
+          residencyStatus: d.residencyStatus,
+          adultsCount: Number(d.adultsCount || 0),
+          teensCount: Number(d.teensCount || 0),
+          childrenCount: Number(d.childrenCount || 0),
+          totalGuests: Number(d.totalGuests || 0),
+          totalAmountKsh: Number(d.totalAmountKsh || 0),
+          assignedGuides: Array.isArray(d.assignedGuides) ? d.assignedGuides : [],
+          perGuideShareKsh: Number(d.perGuideShareKsh || 0),
+          status: d.status,
+          paymentMethod: d.paymentMethod,
+          source: d.source || 'direct',
+          linkedEbikeBookingId: d.linkedEbikeBookingId,
+          googleCalendarEventId: d.googleCalendarEventId,
+          googleCalendarId: d.googleCalendarId,
+          notes: d.notes,
+          createdByUid: d.createdByUid,
+          createdAtMs:
+            d.createdAt instanceof Timestamp ? d.createdAt.toMillis() : Date.now(),
+        });
+      });
+      const merged = sortSensoryBookingsList(Array.from(byId.values()));
+      writeLocalList(LS_SG_BOOKINGS, merged);
+      onData(merged);
+    },
+    (err) => {
+      if (onError) onError(err);
+      else console.warn('Sensory bookings realtime subscription warning:', err);
+    }
+  );
+}
+
+export function subscribePosSales(
+  onData: (sales: SensoryPosSale[]) => void,
+  onError?: (err: Error) => void
+): () => void {
+  if (!canWriteFirestore()) return () => {};
+  const uid = fbAuth.currentUser!.uid;
+  const q = isCurrentAuthOwner()
+    ? query(collection(db, 'sg_pos_sales'), limit(250))
+    : query(
+        collection(db, 'sg_pos_sales'),
+        where('createdByUid', '==', uid),
+        limit(250)
+      );
+  return onSnapshot(
+    q,
+    (snap) => {
+      const byId = new Map<string, SensoryPosSale>();
+      getLocalPosSales()
+        .filter((s) => !s.createdByUid)
+        .forEach((s) => byId.set(s.id, s));
+      snap.forEach((docSnap) => {
+        const d = docSnap.data();
+        byId.set(d.id, {
+          id: d.id,
+          saleDate: d.saleDate,
+          customerName: d.customerName,
+          items: Array.isArray(d.items) ? d.items : [],
+          totalAmountKsh: Number(d.totalAmountKsh || 0),
+          assignedGuides: Array.isArray(d.assignedGuides) ? d.assignedGuides : [],
+          perGuideShareKsh: Number(d.perGuideShareKsh || 0),
+          paymentMethod: d.paymentMethod,
+          notes: d.notes,
+          createdByUid: d.createdByUid,
+          createdAtMs:
+            d.createdAt instanceof Timestamp ? d.createdAt.toMillis() : Date.now(),
+        });
+      });
+      const merged = Array.from(byId.values()).sort((a, b) => {
+        const dateDiff = b.saleDate.localeCompare(a.saleDate);
+        if (dateDiff !== 0) return dateDiff;
+        return (b.createdAtMs || 0) - (a.createdAtMs || 0);
+      });
+      writeLocalList(LS_SG_POS_SALES, merged);
+      onData(merged);
+    },
+    (err) => {
+      if (onError) onError(err);
+      else console.warn('POS sales realtime subscription warning:', err);
+    }
+  );
+}
+
+export function subscribeEbikeBookings(
+  onData: (bookings: EbikeBooking[]) => void,
+  onError?: (err: Error) => void
+): () => void {
+  if (!canWriteFirestore()) return () => {};
+  const uid = fbAuth.currentUser!.uid;
+  const q = isCurrentAuthOwner()
+    ? query(collection(db, 'ebike_bookings'), limit(250))
+    : query(
+        collection(db, 'ebike_bookings'),
+        where('createdByUid', '==', uid),
+        limit(250)
+      );
+  return onSnapshot(
+    q,
+    (snap) => {
+      const byId = new Map<string, EbikeBooking>();
+      getLocalEbikeBookings()
+        .filter((b) => !b.createdByUid)
+        .forEach((b) => byId.set(b.id, b));
+      snap.forEach((docSnap) => {
+        const d = docSnap.data();
+        byId.set(d.id, {
+          id: d.id,
+          clientName: d.clientName,
+          clientPhone: d.clientPhone,
+          clientEmail: d.clientEmail,
+          rideDate: d.rideDate,
+          startTime: d.startTime,
+          endTime: d.endTime,
+          packageId: d.packageId,
+          packageName: d.packageName,
+          ratePerPersonKsh: Number(d.ratePerPersonKsh || 0),
+          participantsCount: Number(d.participantsCount || 1),
+          totalAmountKsh: Number(d.totalAmountKsh || 0),
+          includesSensoryGardenTour: Boolean(d.includesSensoryGardenTour),
+          linkedSensoryBookingId: d.linkedSensoryBookingId,
+          sensoryCrossLinkShareKsh:
+            typeof d.sensoryCrossLinkShareKsh === 'number'
+              ? d.sensoryCrossLinkShareKsh
+              : undefined,
+          assignedGuides: Array.isArray(d.assignedGuides) ? d.assignedGuides : [],
+          perGuideShareKsh: Number(d.perGuideShareKsh || 0),
+          status: d.status,
+          paymentMethod: d.paymentMethod,
+          googleCalendarEventId: d.googleCalendarEventId,
+          googleCalendarId: d.googleCalendarId,
+          notes: d.notes,
+          createdByUid: d.createdByUid,
+          createdAtMs:
+            d.createdAt instanceof Timestamp ? d.createdAt.toMillis() : Date.now(),
+        });
+      });
+      const merged = sortEbikeBookingsList(Array.from(byId.values()));
+      writeLocalList(LS_EBIKE_BOOKINGS, merged);
+      onData(merged);
+    },
+    (err) => {
+      if (onError) onError(err);
+      else console.warn('E-Bike bookings realtime subscription warning:', err);
+    }
+  );
 }

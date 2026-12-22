@@ -1,4 +1,4 @@
-import React, { useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import ebikeHeroImg from '../assets/images/limuru_ebikes_tigoni_1797597942019.jpg';
 import {
   AppUser,
@@ -13,11 +13,13 @@ import {
 } from '../types';
 import { EBIKE_PACKAGES } from '../data/experiencesCatalog';
 import {
+  calculateEbikeBookingGuidePayouts,
   calculatePerGuideShare,
   computeGuidePerformance,
   formatKsh,
   getAvailableSunFriWeeks,
   getSundayToFridayWeekInfo,
+  isEbikeTigoniPremiumGuide,
 } from '../utils/experiencesLogic';
 import { createGoogleCalendarEvent } from '../utils/googleCalendarSync';
 import { CalendarMappingSettings } from '../utils/experiencesStorage';
@@ -31,6 +33,7 @@ import {
   Link2,
   Search,
   Trash2,
+  X,
 } from 'lucide-react';
 
 interface LimuruEbikesDashboardProps {
@@ -98,6 +101,20 @@ export const LimuruEbikesDashboard: React.FC<LimuruEbikesDashboardProps> = ({
     string | undefined
   >(undefined);
   const [isSaving, setIsSaving] = useState(false);
+  const [completedPopup, setCompletedPopup] = useState<{
+    booking: EbikeBooking;
+    calendarSynced: boolean;
+    crossLinked: boolean;
+  } | null>(null);
+
+  useEffect(() => {
+    if (!completedPopup) return;
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') setCompletedPopup(null);
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [completedPopup]);
 
   // Filters
   const [searchQuery, setSearchQuery] = useState('');
@@ -142,6 +159,34 @@ export const LimuruEbikesDashboard: React.FC<LimuruEbikesDashboardProps> = ({
         { weekKey: selectedWeekKey, strictSunToFriOnly }
       ),
     [ebikeGuides, ebikeBookings, selectedWeekKey, strictSunToFriOnly]
+  );
+
+  const weeklyGuideTotals = useMemo(
+    () =>
+      guidePerformanceRows.reduce(
+        (acc, row) => ({
+          ebikeSoloKsh: acc.ebikeSoloKsh + row.ebikeSoloKsh,
+          ebikeSplitKsh: acc.ebikeSplitKsh + row.ebikeSplitKsh,
+          rideCount: acc.rideCount + row.tourAndSaleCount,
+          splitCount: acc.splitCount + row.splitCount,
+          salesKsh: acc.salesKsh + row.totalAttributedKsh,
+          guidePayKsh: acc.guidePayKsh + row.ebikeGuidePayKsh,
+        }),
+        {
+          ebikeSoloKsh: 0,
+          ebikeSplitKsh: 0,
+          rideCount: 0,
+          splitCount: 0,
+          salesKsh: 0,
+          guidePayKsh: 0,
+        }
+      ),
+    [guidePerformanceRows]
+  );
+
+  const formGuidePayouts = useMemo(
+    () => calculateEbikeBookingGuidePayouts(assignedGuides, packageId),
+    [assignedGuides, packageId]
   );
 
   const summaryMetrics = useMemo(() => {
@@ -288,6 +333,11 @@ export const LimuruEbikesDashboard: React.FC<LimuruEbikesDashboardProps> = ({
       }
 
       await onSaveEbikeBooking(ebikeRecord, crossLinkedSensory);
+      setCompletedPopup({
+        booking: ebikeRecord,
+        calendarSynced: Boolean(gcalEventId),
+        crossLinked: Boolean(crossLinkedSensory),
+      });
       setClientName('');
       setClientPhone('');
       setClientEmail('');
@@ -566,6 +616,20 @@ export const LimuruEbikesDashboard: React.FC<LimuruEbikesDashboardProps> = ({
                 label="Assign E-Bike Guide(s)"
               />
 
+              {formGuidePayouts.payouts.length > 0 && (
+                <div className="px-3 py-2 rounded-lg bg-sky-50/80 dark:bg-sky-950/35 border border-sky-200/80 dark:border-sky-900/60 flex flex-wrap items-center justify-between gap-2 text-[11px]">
+                  <span className="text-sky-900 dark:text-sky-200 font-medium">
+                    Guide Pay ({selectedPackage.name}):{' '}
+                    {formGuidePayouts.payouts
+                      .map((p) => `${p.guideName} ${formatKsh(p.amountKsh)}`)
+                      .join(' · ')}
+                  </span>
+                  <span className="font-mono tabular-nums font-semibold text-sky-800 dark:text-sky-300">
+                    Total Pay: {formatKsh(formGuidePayouts.totalPayKsh)}
+                  </span>
+                </div>
+              )}
+
               <div>
                 <label className="block text-xs font-medium text-slate-700 dark:text-slate-300 mb-1">
                   Ride Notes (Helmet sizes, bike frames, tea stop)
@@ -701,6 +765,20 @@ export const LimuruEbikesDashboard: React.FC<LimuruEbikesDashboardProps> = ({
                           {b.assignedGuides.length > 1 &&
                             ` (${formatKsh(b.perGuideShareKsh)} ea)`}
                         </span>
+                        {b.assignedGuides.length > 0 && b.status !== 'cancelled' && (
+                          <>
+                            <span aria-hidden="true">·</span>
+                            <span className="font-mono tabular-nums text-sky-700 dark:text-sky-400 font-medium">
+                              Ride Pay:{' '}
+                              {formatKsh(
+                                calculateEbikeBookingGuidePayouts(
+                                  b.assignedGuides,
+                                  b.packageId
+                                ).totalPayKsh
+                              )}
+                            </span>
+                          </>
+                        )}
                         {b.includesSensoryGardenTour && (
                           <>
                             <span aria-hidden="true">·</span>
@@ -841,10 +919,10 @@ export const LimuruEbikesDashboard: React.FC<LimuruEbikesDashboardProps> = ({
           <div className="px-5 py-4 border-b border-slate-200 dark:border-slate-800 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
             <div>
               <h3 className="text-base font-semibold text-slate-900 dark:text-slate-100">
-                Limuru E-Bikes Tour Guide Sales Attribution (Sunday – Friday)
+                Limuru E-Bikes Guide Pay & Sales Attribution (Sunday – Friday)
               </h3>
               <p className="text-xs text-slate-500 dark:text-slate-400">
-                Tracks solo rides and equally split multi-guide tours for the Limuru E-Bikes guide team
+                Standard pay: <strong className="text-slate-700 dark:text-slate-200">KSH 250 / ride</strong> for all guides · <strong className="text-slate-700 dark:text-slate-200">Okoth & Monari</strong>: KSH 250 on In-Farm Trail / <strong className="text-sky-700 dark:text-sky-400">KSH 500 on Tigoni Trail</strong>
               </p>
             </div>
             <div className="flex flex-wrap items-center gap-2">
@@ -880,7 +958,8 @@ export const LimuruEbikesDashboard: React.FC<LimuruEbikesDashboardProps> = ({
                   <th className="py-3 px-4 text-right">E-Bikes Split Share</th>
                   <th className="py-3 px-4 text-right">Assigned Rides</th>
                   <th className="py-3 px-4 text-right">Split Count</th>
-                  <th className="py-3 px-4 text-right">Total Weekly (KSH)</th>
+                  <th className="py-3 px-4 text-right">Total Sales (KSH)</th>
+                  <th className="py-3 px-4 text-right">Guide Pay (KSH)</th>
                 </tr>
               </thead>
               <tbody className="divide-y divide-slate-100 dark:divide-slate-800">
@@ -890,7 +969,12 @@ export const LimuruEbikesDashboard: React.FC<LimuruEbikesDashboardProps> = ({
                     className="hover:bg-slate-50/70 dark:hover:bg-slate-800/30"
                   >
                     <td className="py-3 px-4 font-semibold text-slate-900 dark:text-slate-100">
-                      {row.guideName}
+                      <span>{row.guideName}</span>
+                      {isEbikeTigoniPremiumGuide(row.guideName) && (
+                        <span className="ml-2 text-[10px] font-medium px-1.5 py-0.5 rounded bg-sky-50 dark:bg-sky-950/60 text-sky-700 dark:text-sky-300">
+                          Tigoni KSH 500
+                        </span>
+                      )}
                     </td>
                     <td className="py-3 px-4 text-right font-mono tabular-nums">
                       {formatKsh(row.ebikeSoloKsh)}
@@ -907,9 +991,37 @@ export const LimuruEbikesDashboard: React.FC<LimuruEbikesDashboardProps> = ({
                     <td className="py-3 px-4 text-right font-mono tabular-nums font-bold text-emerald-700 dark:text-emerald-400">
                       {formatKsh(row.totalAttributedKsh)}
                     </td>
+                    <td className="py-3 px-4 text-right font-mono tabular-nums font-bold text-sky-700 dark:text-sky-400">
+                      {formatKsh(row.ebikeGuidePayKsh)}
+                    </td>
                   </tr>
                 ))}
               </tbody>
+              <tfoot>
+                <tr className="border-t-2 border-slate-200 dark:border-slate-700 bg-slate-50/80 dark:bg-slate-800/50 font-bold">
+                  <td className="py-3 px-4 text-slate-900 dark:text-slate-100">
+                    Weekly Total
+                  </td>
+                  <td className="py-3 px-4 text-right font-mono tabular-nums">
+                    {formatKsh(weeklyGuideTotals.ebikeSoloKsh)}
+                  </td>
+                  <td className="py-3 px-4 text-right font-mono tabular-nums">
+                    {formatKsh(weeklyGuideTotals.ebikeSplitKsh)}
+                  </td>
+                  <td className="py-3 px-4 text-right font-mono tabular-nums text-slate-600 dark:text-slate-300">
+                    {weeklyGuideTotals.rideCount}
+                  </td>
+                  <td className="py-3 px-4 text-right font-mono tabular-nums text-slate-600 dark:text-slate-300">
+                    {weeklyGuideTotals.splitCount}
+                  </td>
+                  <td className="py-3 px-4 text-right font-mono tabular-nums text-emerald-700 dark:text-emerald-400">
+                    {formatKsh(weeklyGuideTotals.salesKsh)}
+                  </td>
+                  <td className="py-3 px-4 text-right font-mono tabular-nums text-sky-700 dark:text-sky-400">
+                    {formatKsh(weeklyGuideTotals.guidePayKsh)}
+                  </td>
+                </tr>
+              </tfoot>
             </table>
           </div>
         </div>
@@ -951,6 +1063,148 @@ export const LimuruEbikesDashboard: React.FC<LimuruEbikesDashboardProps> = ({
           onNotify={onNotify}
         />
       )}
+
+      {/* Registration Complete Pop-up Modal */}
+      {completedPopup && (() => {
+        const b = completedPopup.booking;
+        const payoutInfo = calculateEbikeBookingGuidePayouts(
+          b.assignedGuides,
+          b.packageId
+        );
+        return (
+          <div
+            role="dialog"
+            aria-modal="true"
+            aria-labelledby="ebike-reg-complete-title"
+            className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/60 backdrop-blur-xs p-4"
+            onClick={() => setCompletedPopup(null)}
+          >
+            <div
+              className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-2xl shadow-2xl max-w-md w-full overflow-hidden"
+              onClick={(e) => e.stopPropagation()}
+            >
+              <div className="bg-emerald-700 text-white px-6 py-5 flex items-start justify-between gap-3">
+                <div className="flex items-start gap-3">
+                  <div className="w-10 h-10 rounded-full bg-white/15 flex items-center justify-center shrink-0">
+                    <CheckCircle2 className="w-6 h-6 text-white" />
+                  </div>
+                  <div>
+                    <h3
+                      id="ebike-reg-complete-title"
+                      className="text-lg font-bold leading-tight"
+                    >
+                      Registration Complete
+                    </h3>
+                    <p className="text-xs text-emerald-100 mt-0.5">
+                      Booking saved and updated in real time across the system.
+                    </p>
+                  </div>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => setCompletedPopup(null)}
+                  className="p-1 text-emerald-100 hover:text-white rounded-lg cursor-pointer"
+                  aria-label="Close confirmation popup"
+                >
+                  <X className="w-5 h-5" />
+                </button>
+              </div>
+
+              <div className="p-6 space-y-4">
+                <div className="space-y-2.5 text-xs">
+                  <div className="flex items-center justify-between gap-3 pb-2 border-b border-slate-100 dark:border-slate-800">
+                    <span className="text-slate-500 dark:text-slate-400">
+                      Client / Group
+                    </span>
+                    <span className="font-semibold text-slate-900 dark:text-slate-100 text-right">
+                      {b.clientName}
+                    </span>
+                  </div>
+                  <div className="flex items-center justify-between gap-3 pb-2 border-b border-slate-100 dark:border-slate-800">
+                    <span className="text-slate-500 dark:text-slate-400">
+                      Package
+                    </span>
+                    <span className="font-medium text-slate-800 dark:text-slate-200 text-right">
+                      {b.packageName}
+                    </span>
+                  </div>
+                  <div className="flex items-center justify-between gap-3 pb-2 border-b border-slate-100 dark:border-slate-800">
+                    <span className="text-slate-500 dark:text-slate-400">
+                      Schedule
+                    </span>
+                    <span className="font-mono tabular-nums text-slate-800 dark:text-slate-200">
+                      {b.rideDate} · {b.startTime}–{b.endTime}
+                    </span>
+                  </div>
+                  <div className="flex items-center justify-between gap-3 pb-2 border-b border-slate-100 dark:border-slate-800">
+                    <span className="text-slate-500 dark:text-slate-400">
+                      Riders & Payment
+                    </span>
+                    <span className="text-slate-800 dark:text-slate-200 font-medium">
+                      {b.participantsCount} rider(s) · {b.paymentMethod}
+                    </span>
+                  </div>
+                  <div className="flex items-center justify-between gap-3 pb-2 border-b border-slate-100 dark:border-slate-800">
+                    <span className="text-slate-500 dark:text-slate-400">
+                      Guide Ride Pay
+                    </span>
+                    <span className="font-mono tabular-nums text-sky-700 dark:text-sky-400 font-semibold text-right">
+                      {payoutInfo.payouts
+                        .map((p) => `${p.guideName} ${formatKsh(p.amountKsh)}`)
+                        .join(' · ')}
+                    </span>
+                  </div>
+                  <div className="flex items-center justify-between gap-3 pt-1">
+                    <span className="text-sm font-semibold text-slate-900 dark:text-slate-100">
+                      Total Fee
+                    </span>
+                    <span className="text-lg font-bold font-mono tabular-nums text-emerald-700 dark:text-emerald-400">
+                      {formatKsh(b.totalAmountKsh)}
+                    </span>
+                  </div>
+                </div>
+
+                {(completedPopup.crossLinked || completedPopup.calendarSynced) && (
+                  <div className="space-y-1.5 text-[11px] bg-slate-50 dark:bg-slate-800/70 rounded-lg p-3 border border-slate-200 dark:border-slate-700">
+                    {completedPopup.crossLinked && (
+                      <p className="flex items-center gap-1.5 text-sky-700 dark:text-sky-400 font-medium">
+                        <Link2 className="w-3.5 h-3.5 shrink-0" />
+                        <span>Cross-linked with Sensory Garden Farm Tour</span>
+                      </p>
+                    )}
+                    {completedPopup.calendarSynced && (
+                      <p className="flex items-center gap-1.5 text-emerald-700 dark:text-emerald-400 font-medium">
+                        <Calendar className="w-3.5 h-3.5 shrink-0" />
+                        <span>Synced to Google Calendar</span>
+                      </p>
+                    )}
+                  </div>
+                )}
+
+                <div className="flex items-center gap-2.5 pt-1">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setCompletedPopup(null);
+                      onSubTabChange('guides');
+                    }}
+                    className="flex-1 py-2.5 px-3 text-xs font-medium text-slate-700 dark:text-slate-200 border border-slate-200 dark:border-slate-700 rounded-lg hover:bg-slate-50 dark:hover:bg-slate-800 cursor-pointer whitespace-nowrap"
+                  >
+                    View Guide Pay
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setCompletedPopup(null)}
+                    className="flex-1 py-2.5 px-4 text-xs font-semibold text-white bg-emerald-700 hover:bg-emerald-800 rounded-lg cursor-pointer"
+                  >
+                    Done
+                  </button>
+                </div>
+              </div>
+            </div>
+          </div>
+        );
+      })()}
     </div>
   );
 };

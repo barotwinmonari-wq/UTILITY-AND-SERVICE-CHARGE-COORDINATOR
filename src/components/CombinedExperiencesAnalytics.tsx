@@ -619,6 +619,11 @@ export const CombinedExperiencesAnalytics: React.FC<
                     </span>
                     <span className="font-mono tabular-nums font-bold text-slate-900 dark:text-slate-100 shrink-0">
                       {formatKsh(g.totalAttributedKsh)}
+                      {g.ebikeGuidePayKsh > 0 && (
+                        <span className="ml-2 text-[11px] font-semibold text-sky-700 dark:text-sky-400">
+                          · Pay {formatKsh(g.ebikeGuidePayKsh)}
+                        </span>
+                      )}
                     </span>
                   </div>
                   <div className="h-2.5 bg-slate-100 dark:bg-slate-800 rounded-full overflow-hidden">

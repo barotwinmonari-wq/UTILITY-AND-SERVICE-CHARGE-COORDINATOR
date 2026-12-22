@@ -2,6 +2,7 @@ import jsPDF from 'jspdf';
 import autoTable from 'jspdf-autotable';
 import {
   EbikeBooking,
+  EbikePackageId,
   ResidencyStatus,
   SensoryGardenBooking,
   SensoryPosSale,
@@ -53,6 +54,43 @@ export function calculatePerGuideShare(
 ): number {
   if (!assignedGuides || assignedGuides.length === 0) return 0;
   return Math.round((totalAmountKsh / assignedGuides.length) * 100) / 100;
+}
+
+export const EBIKE_STANDARD_GUIDE_PAY_KSH = 250;
+export const EBIKE_TIGONI_SENIOR_GUIDE_PAY_KSH = 500;
+export const EBIKE_TIGONI_PREMIUM_GUIDES = ['okoth', 'monari'] as const;
+
+export function isEbikeTigoniPremiumGuide(guideName: string): boolean {
+  const normalized = guideName.trim().toLowerCase();
+  return (EBIKE_TIGONI_PREMIUM_GUIDES as readonly string[]).includes(normalized);
+}
+
+/**
+ * Limuru E-Bikes per-ride guide payout rule:
+ * - Standard: KSH 250 per ride for all guides on all rides.
+ * - Okoth & Monari: KSH 250 on In-Farm Trail (and other non-Tigoni packages),
+ *   KSH 500 on Tigoni Trail.
+ */
+export function calculateEbikeGuidePayoutKsh(
+  guideName: string,
+  packageId: EbikePackageId
+): number {
+  if (packageId === 'tigoni_trail' && isEbikeTigoniPremiumGuide(guideName)) {
+    return EBIKE_TIGONI_SENIOR_GUIDE_PAY_KSH;
+  }
+  return EBIKE_STANDARD_GUIDE_PAY_KSH;
+}
+
+export function calculateEbikeBookingGuidePayouts(
+  assignedGuides: string[],
+  packageId: EbikePackageId
+): { payouts: Array<{ guideName: string; amountKsh: number }>; totalPayKsh: number } {
+  const payouts = assignedGuides.map((guideName) => ({
+    guideName,
+    amountKsh: calculateEbikeGuidePayoutKsh(guideName, packageId),
+  }));
+  const totalPayKsh = payouts.reduce((acc, p) => acc + p.amountKsh, 0);
+  return { payouts, totalPayKsh };
 }
 
 export interface SunFriWeekInfo {
@@ -120,6 +158,8 @@ export interface GuideAttributionRow {
   posSalesKsh: number;
   ebikeSoloKsh: number;
   ebikeSplitKsh: number;
+  ebikeRideCount: number;
+  ebikeGuidePayKsh: number;
   totalAttributedKsh: number;
   tourAndSaleCount: number;
   splitCount: number;
@@ -144,6 +184,8 @@ export function computeGuidePerformance(
       posSalesKsh: 0,
       ebikeSoloKsh: 0,
       ebikeSplitKsh: 0,
+      ebikeRideCount: 0,
+      ebikeGuidePayKsh: 0,
       totalAttributedKsh: 0,
       tourAndSaleCount: 0,
       splitCount: 0,
@@ -220,6 +262,8 @@ export function computeGuidePerformance(
         } else {
           row.ebikeSoloKsh += share;
         }
+        row.ebikeRideCount += 1;
+        row.ebikeGuidePayKsh += calculateEbikeGuidePayoutKsh(g, b.packageId);
         row.totalAttributedKsh += share;
         row.tourAndSaleCount += 1;
       });
@@ -296,6 +340,7 @@ export function exportWeeklyReportCsv(params: {
       'POS Sales Share (KSH)',
       'E-Bikes Solo (KSH)',
       'E-Bikes Split Share (KSH)',
+      'E-Bike Guide Pay (KSH)',
       'Total Attributed (KSH)',
       'Assigned Tours/Sales',
       'Split Assignments',
@@ -313,6 +358,7 @@ export function exportWeeklyReportCsv(params: {
         g.posSalesKsh,
         g.ebikeSoloKsh,
         g.ebikeSplitKsh,
+        g.ebikeGuidePayKsh,
         g.totalAttributedKsh,
         g.tourAndSaleCount,
         g.splitCount,
@@ -368,6 +414,7 @@ export function exportWeeklyReportCsv(params: {
       'Total (KSH)',
       'Guides',
       'Per-Guide Share (KSH)',
+      'Guide Ride Pay Total (KSH)',
       'Sensory Cross-Link',
       'Status',
     ]
@@ -375,6 +422,10 @@ export function exportWeeklyReportCsv(params: {
       .join(',')
   );
   params.ebikeBookings.forEach((b) => {
+    const ridePay = calculateEbikeBookingGuidePayouts(
+      b.assignedGuides,
+      b.packageId
+    );
     lines.push(
       [
         b.rideDate,
@@ -384,6 +435,7 @@ export function exportWeeklyReportCsv(params: {
         b.totalAmountKsh,
         b.assignedGuides.join(' & '),
         b.perGuideShareKsh,
+        ridePay.totalPayKsh,
         b.includesSensoryGardenTour ? 'Yes' : 'No',
         b.status,
       ]
@@ -566,8 +618,9 @@ export function exportWeeklyReportPdf(params: {
         'Sensory Solo',
         'Sensory Split',
         'POS Sales',
-        'E-Bikes',
-        'Total (KSH)',
+        'E-Bikes Sales',
+        'Guide Pay',
+        'Total Sales',
       ],
     ],
     body: params.guideRows.map((g) => [
@@ -576,11 +629,12 @@ export function exportWeeklyReportPdf(params: {
       formatKsh(g.sensoryTourSplitKsh),
       formatKsh(g.posSalesKsh),
       formatKsh(g.ebikeSoloKsh + g.ebikeSplitKsh),
+      formatKsh(g.ebikeGuidePayKsh),
       formatKsh(g.totalAttributedKsh),
     ]),
     theme: 'striped',
-    headStyles: { fillColor: [30, 41, 59], textColor: 255, fontSize: 8.5 },
-    styles: { fontSize: 8 },
+    headStyles: { fillColor: [30, 41, 59], textColor: 255, fontSize: 8 },
+    styles: { fontSize: 7.5 },
   });
 
   doc.addPage();

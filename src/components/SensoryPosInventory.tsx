@@ -32,6 +32,7 @@ interface SensoryPosInventoryProps {
     updatedProducts: SensoryProduct[]
   ) => Promise<void>;
   onUpdateProduct: (product: SensoryProduct) => Promise<void>;
+  onDeleteProduct: (product: SensoryProduct) => Promise<void>;
   onAddGuide: (name: string) => Promise<void>;
   onNotify: (msg: string) => void;
 }
@@ -42,6 +43,7 @@ export const SensoryPosInventory: React.FC<SensoryPosInventoryProps> = ({
   guides,
   onCompleteSale,
   onUpdateProduct,
+  onDeleteProduct,
   onAddGuide,
   onNotify,
 }) => {
@@ -79,23 +81,28 @@ export const SensoryPosInventory: React.FC<SensoryPosInventoryProps> = ({
   const [newProdStock, setNewProdStock] = useState<number>(20);
   const [newProdThreshold, setNewProdThreshold] = useState<number>(5);
 
+  const [deleteTarget, setDeleteTarget] = useState<SensoryProduct | null>(null);
+  const [isDeletingProduct, setIsDeletingProduct] = useState(false);
+
+  const activeProducts = useMemo(
+    () => products.filter((p) => p.isActive),
+    [products]
+  );
+
   const categories = useMemo(() => {
     const cats = new Set<string>();
-    products.forEach((p) => cats.add(p.category));
+    activeProducts.forEach((p) => cats.add(p.category));
     return ['All', ...Array.from(cats)];
-  }, [products]);
+  }, [activeProducts]);
 
   const lowStockProducts = useMemo(
-    () =>
-      products.filter(
-        (p) => p.isActive && getStockLevelStatus(p) !== 'healthy'
-      ),
-    [products]
+    () => activeProducts.filter((p) => getStockLevelStatus(p) !== 'healthy'),
+    [activeProducts]
   );
 
   const filteredProducts = useMemo(() => {
     const q = searchQuery.trim().toLowerCase();
-    return products.filter((p) => {
+    return activeProducts.filter((p) => {
       if (categoryFilter !== 'All' && p.category !== categoryFilter) {
         return false;
       }
@@ -106,7 +113,7 @@ export const SensoryPosInventory: React.FC<SensoryPosInventoryProps> = ({
         (p.notes || '').toLowerCase().includes(q)
       );
     });
-  }, [products, searchQuery, categoryFilter]);
+  }, [activeProducts, searchQuery, categoryFilter]);
 
   const getAvailableStock = (product: SensoryProduct, variant?: string) => {
     if (variant && product.variantStock && variant in product.variantStock) {
@@ -300,6 +307,19 @@ export const SensoryPosInventory: React.FC<SensoryPosInventoryProps> = ({
     setIsAddProductOpen(false);
   };
 
+  const handleConfirmDeleteProduct = async () => {
+    if (!deleteTarget) return;
+    setIsDeletingProduct(true);
+    try {
+      const target = deleteTarget;
+      setCart((prev) => prev.filter((item) => item.productId !== target.id));
+      await onDeleteProduct(target);
+      setDeleteTarget(null);
+    } finally {
+      setIsDeletingProduct(false);
+    }
+  };
+
   return (
     <div className="space-y-6">
       {/* Sub-mode switcher & Low Stock Alert Bar */}
@@ -327,7 +347,7 @@ export const SensoryPosInventory: React.FC<SensoryPosInventoryProps> = ({
             }`}
           >
             <Package className="w-3.5 h-3.5" />
-            <span>Stock & Restocks ({products.length})</span>
+            <span>Stock & Restocks ({activeProducts.length})</span>
           </button>
         </div>
 
@@ -700,18 +720,29 @@ export const SensoryPosInventory: React.FC<SensoryPosInventoryProps> = ({
                         )}
                       </td>
                       <td className="py-3 px-4 text-right">
-                        <button
-                          type="button"
-                          onClick={() => {
-                            setRestockTarget(p);
-                            setRestockQty(10);
-                            setRestockVariant(p.variants?.[0] || '');
-                          }}
-                          className="inline-flex items-center gap-1 px-2.5 py-1.5 text-xs font-medium text-slate-700 dark:text-slate-200 border border-slate-200 dark:border-slate-700 rounded-lg hover:bg-slate-100 dark:hover:bg-slate-800 whitespace-nowrap cursor-pointer"
-                        >
-                          <RefreshCw className="w-3 h-3" />
-                          <span>Restock</span>
-                        </button>
+                        <div className="inline-flex items-center justify-end gap-1.5">
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setRestockTarget(p);
+                              setRestockQty(10);
+                              setRestockVariant(p.variants?.[0] || '');
+                            }}
+                            className="inline-flex items-center gap-1 px-2.5 py-1.5 text-xs font-medium text-slate-700 dark:text-slate-200 border border-slate-200 dark:border-slate-700 rounded-lg hover:bg-slate-100 dark:hover:bg-slate-800 whitespace-nowrap cursor-pointer"
+                          >
+                            <RefreshCw className="w-3 h-3" />
+                            <span>Restock</span>
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => setDeleteTarget(p)}
+                            className="inline-flex items-center gap-1 px-2.5 py-1.5 text-xs font-medium text-red-600 dark:text-red-400 border border-red-200 dark:border-red-900/70 rounded-lg hover:bg-red-50 dark:hover:bg-red-950/40 whitespace-nowrap cursor-pointer"
+                            title={`Delete ${p.name}`}
+                          >
+                            <Trash2 className="w-3 h-3" />
+                            <span>Delete</span>
+                          </button>
+                        </div>
                       </td>
                     </tr>
                   );
@@ -952,6 +983,46 @@ export const SensoryPosInventory: React.FC<SensoryPosInventoryProps> = ({
               </button>
             </div>
           </form>
+        </div>
+      )}
+
+      {/* Delete Product Confirmation Modal */}
+      {deleteTarget && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4">
+          <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-xl max-w-md w-full p-6 space-y-4">
+            <div className="space-y-1">
+              <h4 className="text-base font-semibold text-slate-900 dark:text-slate-100">
+                Delete Product
+              </h4>
+              <p className="text-xs text-slate-600 dark:text-slate-400">
+                Remove{' '}
+                <span className="font-semibold text-slate-900 dark:text-slate-100">
+                  {deleteTarget.name}
+                </span>{' '}
+                from the POS catalog and active stock list? Past sales receipts
+                will remain intact.
+              </p>
+            </div>
+            <div className="flex justify-end gap-2 pt-2">
+              <button
+                type="button"
+                disabled={isDeletingProduct}
+                onClick={() => setDeleteTarget(null)}
+                className="px-4 py-2 text-xs font-medium border border-slate-200 dark:border-slate-700 rounded-lg cursor-pointer disabled:opacity-50"
+              >
+                Cancel
+              </button>
+              <button
+                type="button"
+                disabled={isDeletingProduct}
+                onClick={handleConfirmDeleteProduct}
+                className="px-4 py-2 text-xs font-semibold text-white bg-red-600 hover:bg-red-700 rounded-lg cursor-pointer disabled:opacity-50 inline-flex items-center gap-1.5"
+              >
+                <Trash2 className="w-3.5 h-3.5" />
+                <span>{isDeletingProduct ? 'Deleting...' : 'Delete Product'}</span>
+              </button>
+            </div>
+          </div>
         </div>
       )}
     </div>

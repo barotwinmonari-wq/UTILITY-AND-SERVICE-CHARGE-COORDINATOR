@@ -203,8 +203,17 @@ function formatShortDate(date: Date): string {
   });
 }
 
+export interface SunSatWeekInfo {
+  weekKey: string; // YYYY-MM-DD of Sunday start
+  sundayDate: string; // YYYY-MM-DD
+  saturdayDate: string; // YYYY-MM-DD
+  label: string; // e.g. "Sun 13 Dec – Sat 19 Dec 2026"
+}
+
+export type ReportingWeekInfo = SunFriWeekInfo | SunSatWeekInfo;
+
 /**
- * Sunday-to-Friday Reporting Cycle Helper:
+ * Sunday-to-Friday Reporting Cycle Helper (Limuru E-Bikes):
  * - Sunday (0) through Friday (5) fall into the Sun–Fri reporting week starting that Sunday.
  * - Saturday (6) is flagged `isSaturday: true` and grouped with the preceding Sunday's cycle
  *   as a weekend extension (while labeled clearly so Sun–Fri vs Sat stays transparent).
@@ -230,6 +239,32 @@ export function getSundayToFridayWeekInfo(dateStr: string): SunFriWeekInfo {
     fridayDate: fridayStr,
     label: `Sun ${formatShortDate(sunday)} – Fri ${formatShortDate(friday)}, ${year}`,
     isSaturday,
+  };
+}
+
+/**
+ * Sunday-to-Saturday Reporting Cycle Helper (Sensory Garden Kenya):
+ * - Weeks begin on Sunday (0) and end on Saturday (6), inclusive of all 7 days.
+ */
+export function getSundayToSaturdayWeekInfo(dateStr: string): SunSatWeekInfo {
+  const d = parseYmdUtc(dateStr);
+  const dow = d.getUTCDay(); // 0 = Sun, ..., 6 = Sat
+
+  const sunday = new Date(d);
+  sunday.setUTCDate(d.getUTCDate() - dow);
+
+  const saturday = new Date(sunday);
+  saturday.setUTCDate(sunday.getUTCDate() + 6);
+
+  const sundayStr = formatYmdUtc(sunday);
+  const saturdayStr = formatYmdUtc(saturday);
+  const year = saturday.getUTCFullYear();
+
+  return {
+    weekKey: sundayStr,
+    sundayDate: sundayStr,
+    saturdayDate: saturdayStr,
+    label: `Sun ${formatShortDate(sunday)} – Sat ${formatShortDate(saturday)}, ${year}`,
   };
 }
 
@@ -382,6 +417,32 @@ export function getAvailableSunFriWeeks(
   );
 }
 
+export function getAvailableSunSatWeeks(
+  sgBookings: SensoryGardenBooking[],
+  posSales: SensoryPosSale[],
+  ebikeBookings: EbikeBooking[]
+): SunSatWeekInfo[] {
+  const byKey = new Map<string, SunSatWeekInfo>();
+  const currentInfo = getSundayToSaturdayWeekInfo(
+    new Date().toISOString().split('T')[0]
+  );
+  byKey.set(currentInfo.weekKey, currentInfo);
+
+  const addDate = (d: string) => {
+    if (!d) return;
+    const info = getSundayToSaturdayWeekInfo(d);
+    byKey.set(info.weekKey, info);
+  };
+
+  sgBookings.forEach((b) => addDate(b.visitDate));
+  posSales.forEach((s) => addDate(s.saleDate));
+  ebikeBookings.forEach((b) => addDate(b.rideDate));
+
+  return Array.from(byKey.values()).sort((a, b) =>
+    b.weekKey.localeCompare(a.weekKey)
+  );
+}
+
 export function getStockLevelStatus(product: SensoryProduct): 'out' | 'low' | 'healthy' {
   if (product.stockQty <= 0) return 'out';
   if (product.stockQty <= product.lowStockThreshold) return 'low';
@@ -389,14 +450,16 @@ export function getStockLevelStatus(product: SensoryProduct): 'out' | 'low' | 'h
 }
 
 export function exportWeeklyReportCsv(params: {
-  weekInfo: SunFriWeekInfo;
+  weekInfo: ReportingWeekInfo;
   strictSunToFriOnly: boolean;
+  weekCycle?: 'sun_fri' | 'sun_sat';
   guideRows: GuideAttributionRow[];
   sgBookings: SensoryGardenBooking[];
   posSales: SensoryPosSale[];
   ebikeBookings: EbikeBooking[];
   products: SensoryProduct[];
 }) {
+  const isSunSat = params.weekCycle === 'sun_sat';
   const lines: string[] = [];
   const esc = (v: string | number) => {
     const s = String(v ?? '');
@@ -406,10 +469,14 @@ export function exportWeeklyReportCsv(params: {
   };
 
   lines.push(
-    `Sensory Garden Kenya & Limuru E-Bikes Tigoni - Weekly Report (${params.weekInfo.label})`
+    isSunSat
+      ? `Sensory Garden Kenya - Weekly Report (${params.weekInfo.label})`
+      : `Sensory Garden Kenya & Limuru E-Bikes Tigoni - Weekly Report (${params.weekInfo.label})`
   );
   lines.push(
-    `Reporting Cycle: Sunday to Friday (${params.strictSunToFriOnly ? 'Strict Sun-Fri Only' : 'Sun-Fri + Weekend Extension'})`
+    isSunSat
+      ? 'Reporting Cycle: Sunday to Saturday (Sun-Sat)'
+      : `Reporting Cycle: Sunday to Friday (${params.strictSunToFriOnly ? 'Strict Sun-Fri Only' : 'Sun-Fri + Weekend Extension'})`
   );
   lines.push('');
 
@@ -599,7 +666,9 @@ export function exportWeeklyReportCsv(params: {
   const url = URL.createObjectURL(blob);
   const a = document.createElement('a');
   a.href = url;
-  a.download = `SensoryGarden_LimuruEBikes_Weekly_${params.weekInfo.weekKey}.csv`;
+  a.download = isSunSat
+    ? `SensoryGarden_Weekly_SunSat_${params.weekInfo.weekKey}.csv`
+    : `SensoryGarden_LimuruEBikes_Weekly_${params.weekInfo.weekKey}.csv`;
   document.body.appendChild(a);
   a.click();
   document.body.removeChild(a);
@@ -607,14 +676,16 @@ export function exportWeeklyReportCsv(params: {
 }
 
 export function exportWeeklyReportPdf(params: {
-  weekInfo: SunFriWeekInfo;
+  weekInfo: ReportingWeekInfo;
   strictSunToFriOnly: boolean;
+  weekCycle?: 'sun_fri' | 'sun_sat';
   guideRows: GuideAttributionRow[];
   sgBookings: SensoryGardenBooking[];
   posSales: SensoryPosSale[];
   ebikeBookings: EbikeBooking[];
   products: SensoryProduct[];
 }) {
+  const isSunSat = params.weekCycle === 'sun_sat';
   const doc = new jsPDF({ orientation: 'portrait', unit: 'mm', format: 'a4' });
   const pageWidth = doc.internal.pageSize.getWidth();
 
@@ -623,7 +694,13 @@ export function exportWeeklyReportPdf(params: {
   doc.setTextColor(255, 255, 255);
   doc.setFont('helvetica', 'bold');
   doc.setFontSize(15);
-  doc.text('Sensory Garden Kenya & Limuru E-Bikes Tigoni', 14, 14);
+  doc.text(
+    isSunSat
+      ? 'Sensory Garden Kenya'
+      : 'Sensory Garden Kenya & Limuru E-Bikes Tigoni',
+    14,
+    14
+  );
   doc.setFont('helvetica', 'normal');
   doc.setFontSize(9.5);
   doc.text(
@@ -632,7 +709,9 @@ export function exportWeeklyReportPdf(params: {
     21
   );
   doc.text(
-    `Cycle: Sunday – Friday (${params.strictSunToFriOnly ? 'Strict Sun–Fri' : 'Sun–Fri + Weekend'}) · Currency: Kenyan Shillings (KSH)`,
+    isSunSat
+      ? 'Cycle: Sunday – Saturday (Sun–Sat) · Currency: Kenyan Shillings (KSH)'
+      : `Cycle: Sunday – Friday (${params.strictSunToFriOnly ? 'Strict Sun–Fri' : 'Sun–Fri + Weekend'}) · Currency: Kenyan Shillings (KSH)`,
     14,
     26.5
   );
@@ -691,7 +770,13 @@ export function exportWeeklyReportPdf(params: {
   const afterSummaryY = (doc as any).lastAutoTable.finalY + 8;
   doc.setFont('helvetica', 'bold');
   doc.setFontSize(11);
-  doc.text('2. Tour Guide Weekly Sales Attribution (Sun–Fri)', 14, afterSummaryY);
+  doc.text(
+    isSunSat
+      ? '2. Tour Guide Weekly Sales Attribution (Sun–Sat)'
+      : '2. Tour Guide Weekly Sales Attribution (Sun–Fri)',
+    14,
+    afterSummaryY
+  );
 
   autoTable(doc, {
     startY: afterSummaryY + 3,
@@ -743,5 +828,9 @@ export function exportWeeklyReportPdf(params: {
     styles: { fontSize: 8 },
   });
 
-  doc.save(`SensoryGarden_LimuruEBikes_Report_${params.weekInfo.weekKey}.pdf`);
+  doc.save(
+    isSunSat
+      ? `SensoryGarden_Weekly_SunSat_${params.weekInfo.weekKey}.pdf`
+      : `SensoryGarden_LimuruEBikes_Report_${params.weekInfo.weekKey}.pdf`
+  );
 }

@@ -13,6 +13,7 @@ import { AppUser, BusinessDivision } from '../types';
 
 export type NavTab =
   | 'dashboard'
+  | 'analytics'
   | 'water_weekly'
   | 'water_daily_special'
   | 'water_billing'
@@ -21,8 +22,18 @@ export type NavTab =
   | 'meter_registry'
   | 'google_sheets';
 
-export type SensorySubTab = 'bookings' | 'pos_inventory' | 'guides' | 'calendar';
-export type EbikeSubTab = 'bookings' | 'packages' | 'guides' | 'calendar';
+export type SensorySubTab =
+  | 'bookings'
+  | 'pos_inventory'
+  | 'guides'
+  | 'analytics'
+  | 'calendar';
+export type EbikeSubTab =
+  | 'bookings'
+  | 'packages'
+  | 'guides'
+  | 'analytics'
+  | 'calendar';
 
 interface NavbarProps {
   activeDivision: BusinessDivision;
@@ -83,6 +94,7 @@ export const Navbar: React.FC<NavbarProps> = ({
 
   const utilityTabs: { id: NavTab; label: string }[] = [
     { id: 'dashboard', label: 'Overview' },
+    { id: 'analytics', label: 'Analytics' },
     { id: 'water_weekly', label: 'Weekly Water' },
     { id: 'water_daily_special', label: 'Daily Water (TTA/WRA)' },
     { id: 'water_billing', label: 'Water Billing' },
@@ -95,7 +107,8 @@ export const Navbar: React.FC<NavbarProps> = ({
   const sensoryTabs: { id: SensorySubTab; label: string }[] = [
     { id: 'bookings', label: 'Client Check-In & Tours' },
     { id: 'pos_inventory', label: 'POS & Product Inventory' },
-    { id: 'guides', label: 'Guide Sales (Sun–Fri)' },
+    { id: 'guides', label: 'Guide Sales (Sun–Sat)' },
+    { id: 'analytics', label: 'Analytics' },
     { id: 'calendar', label: 'Google Calendar Sync' },
   ];
 
@@ -103,6 +116,7 @@ export const Navbar: React.FC<NavbarProps> = ({
     { id: 'bookings', label: 'Ride Bookings & Check-In' },
     { id: 'packages', label: 'Trail Packages' },
     { id: 'guides', label: 'Guide Sales (Sun–Fri)' },
+    { id: 'analytics', label: 'Analytics' },
     { id: 'calendar', label: 'Google Calendar Sync' },
   ];
 

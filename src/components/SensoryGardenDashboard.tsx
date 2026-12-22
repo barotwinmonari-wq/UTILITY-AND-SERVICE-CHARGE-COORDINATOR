@@ -19,14 +19,15 @@ import {
   computeGuidePerformance,
   formatKsh,
   formatSensoryResidencySummary,
-  getAvailableSunFriWeeks,
-  getSundayToFridayWeekInfo,
+  getAvailableSunSatWeeks,
+  getSundayToSaturdayWeekInfo,
 } from '../utils/experiencesLogic';
 import { createGoogleCalendarEvent } from '../utils/googleCalendarSync';
 import { CalendarMappingSettings } from '../utils/experiencesStorage';
 import { SensorySubTab } from './Navbar';
 import { GuideSelector } from './GuideSelector';
 import { SensoryPosInventory } from './SensoryPosInventory';
+import { SensoryGardenAnalytics } from './SensoryGardenAnalytics';
 import { GoogleCalendarPanel } from './GoogleCalendarPanel';
 import {
   CheckCircle2,
@@ -60,6 +61,7 @@ interface SensoryGardenDashboardProps {
     updatedProducts: SensoryProduct[]
   ) => Promise<void>;
   onUpdateProduct: (product: SensoryProduct) => Promise<void>;
+  onDeleteProduct: (product: SensoryProduct) => Promise<void>;
   onAddGuide: (name: string) => Promise<void>;
   onNotify: (msg: string) => void;
   openRegisterSignal?: number;
@@ -85,6 +87,7 @@ export const SensoryGardenDashboard: React.FC<SensoryGardenDashboardProps> = ({
   onDeleteBooking,
   onCompletePosSale,
   onUpdateProduct,
+  onDeleteProduct,
   onAddGuide,
   onNotify,
 }) => {
@@ -120,15 +123,14 @@ export const SensoryGardenDashboard: React.FC<SensoryGardenDashboardProps> = ({
   const [searchQuery, setSearchQuery] = useState('');
   const [statusFilter, setStatusFilter] = useState<string>('all');
 
-  // Weekly guide cycle filter (Sunday to Friday)
+  // Weekly guide cycle filter (Sunday to Saturday)
   const availableWeeks = useMemo(
-    () => getAvailableSunFriWeeks(bookings, posSales, ebikeBookings),
-    [bookings, posSales, ebikeBookings]
+    () => getAvailableSunSatWeeks(bookings, posSales, []),
+    [bookings, posSales]
   );
   const [selectedWeekKey, setSelectedWeekKey] = useState<string>(
-    () => getSundayToFridayWeekInfo(new Date().toISOString().split('T')[0]).weekKey
+    () => getSundayToSaturdayWeekInfo(new Date().toISOString().split('T')[0]).weekKey
   );
-  const [strictSunToFriOnly, setStrictSunToFriOnly] = useState<boolean>(true);
 
   const feeCalculation = useMemo(
     () =>
@@ -184,9 +186,9 @@ export const SensoryGardenDashboard: React.FC<SensoryGardenDashboardProps> = ({
         bookings,
         posSales,
         [],
-        { weekKey: selectedWeekKey, strictSunToFriOnly }
+        { weekKey: selectedWeekKey, strictSunToFriOnly: false }
       ),
-    [sensoryGuides, bookings, posSales, selectedWeekKey, strictSunToFriOnly]
+    [sensoryGuides, bookings, posSales, selectedWeekKey]
   );
 
   const summaryMetrics = useMemo(() => {
@@ -354,7 +356,7 @@ export const SensoryGardenDashboard: React.FC<SensoryGardenDashboardProps> = ({
               Sensory Garden Tours, POS & Inventory
             </h1>
             <p className="text-xs sm:text-sm text-slate-300">
-              Client check-in with automatic Resident & Non-Resident KSH pricing, Sunday–Friday guide attribution splits, and botanical POS stock management.
+              Client check-in with automatic Resident & Non-Resident KSH pricing, Sunday–Saturday guide attribution splits, and botanical POS stock management.
             </p>
           </div>
 
@@ -1038,6 +1040,7 @@ export const SensoryGardenDashboard: React.FC<SensoryGardenDashboardProps> = ({
           guides={sensoryGuides}
           onCompleteSale={onCompletePosSale}
           onUpdateProduct={onUpdateProduct}
+          onDeleteProduct={onDeleteProduct}
           onAddGuide={onAddGuide}
           onNotify={onNotify}
         />
@@ -1048,7 +1051,7 @@ export const SensoryGardenDashboard: React.FC<SensoryGardenDashboardProps> = ({
           <div className="px-5 py-4 border-b border-slate-200 dark:border-slate-800 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
             <div>
               <h3 className="text-base font-semibold text-slate-900 dark:text-slate-100">
-                Tour Guide Weekly Attribution Ledger (Sunday – Friday)
+                Tour Guide Weekly Attribution Ledger (Sunday – Saturday)
               </h3>
               <p className="text-xs text-slate-500 dark:text-slate-400">
                 Shared sales are automatically split equally across all guides assigned to a tour or POS sale
@@ -1066,15 +1069,6 @@ export const SensoryGardenDashboard: React.FC<SensoryGardenDashboardProps> = ({
                   </option>
                 ))}
               </select>
-              <label className="inline-flex items-center gap-1.5 text-xs text-slate-600 dark:text-slate-300 cursor-pointer">
-                <input
-                  type="checkbox"
-                  checked={strictSunToFriOnly}
-                  onChange={(e) => setStrictSunToFriOnly(e.target.checked)}
-                  className="rounded border-slate-300 text-emerald-700"
-                />
-                <span>Strict Sun–Fri only</span>
-              </label>
             </div>
           </div>
 
@@ -1124,6 +1118,16 @@ export const SensoryGardenDashboard: React.FC<SensoryGardenDashboardProps> = ({
             </table>
           </div>
         </div>
+      )}
+
+      {activeSubTab === 'analytics' && (
+        <SensoryGardenAnalytics
+          bookings={bookings}
+          posSales={posSales}
+          products={products}
+          guides={guides}
+          onNotify={onNotify}
+        />
       )}
 
       {activeSubTab === 'calendar' && (

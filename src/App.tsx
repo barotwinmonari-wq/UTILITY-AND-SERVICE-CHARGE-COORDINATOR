@@ -6,6 +6,7 @@ import {
   EbikeSubTab,
 } from './components/Navbar';
 import { AnalyticsDashboard } from './components/AnalyticsDashboard';
+import { UtilityAnalytics } from './components/UtilityAnalytics';
 import { WaterWeeklySection } from './components/WaterWeeklySection';
 import { WaterDailySection } from './components/WaterDailySection';
 import { WaterBillingSection } from './components/WaterBillingSection';
@@ -90,6 +91,7 @@ import {
 import {
   CalendarMappingSettings,
   createPosSaleRecord,
+  deleteProduct,
   EXPERIENCE_STORAGE_KEYS,
   fetchAllEbikeBookings,
   fetchAllGuides,
@@ -127,6 +129,7 @@ import { RotateCcw, Check, Download, Trash2, FileText } from 'lucide-react';
 
 const VALID_UTILITY_TABS: NavTab[] = [
   'dashboard',
+  'analytics',
   'water_weekly',
   'water_daily_special',
   'water_billing',
@@ -612,6 +615,22 @@ export default function App() {
     showToast(`Inventory updated for ${product.name}`);
   };
 
+  const handleDeleteProduct = async (product: SensoryProduct) => {
+    setSensoryProducts((prev) =>
+      prev.map((item) =>
+        item.id === product.id ? { ...item, isActive: false } : item
+      )
+    );
+    try {
+      const updated = await deleteProduct(product);
+      setSensoryProducts(updated);
+      showToast(`Deleted "${product.name}" from product catalog`);
+    } catch (err) {
+      console.warn('Product delete cloud sync warning:', err);
+      showToast(`Deleted "${product.name}" locally (cloud sync pending).`);
+    }
+  };
+
   const handleSaveEbikeBooking = async (
     booking: EbikeBooking,
     crossLinkedSensory?: SensoryGardenBooking
@@ -896,7 +915,7 @@ export default function App() {
         ebikeBookings: ebikeBookings.filter(
           (b) => getSundayToFridayWeekInfo(b.rideDate).weekKey === weekInfo.weekKey
         ),
-        products: sensoryProducts,
+        products: sensoryProducts.filter((p) => p.isActive),
       });
       showToast('Sunday–Friday Weekly PDF report downloaded.');
     }
@@ -981,6 +1000,7 @@ export default function App() {
                 onDeleteBooking={handleDeleteSensoryBooking}
                 onCompletePosSale={handleCompletePosSale}
                 onUpdateProduct={handleUpdateProduct}
+                onDeleteProduct={handleDeleteProduct}
                 onAddGuide={(name) => handleAddGuide(name, 'sensory_garden')}
                 onNotify={showToast}
               />
@@ -1014,7 +1034,7 @@ export default function App() {
                 sensoryBookings={sensoryBookings}
                 posSales={posSales}
                 ebikeBookings={ebikeBookings}
-                products={sensoryProducts}
+                products={sensoryProducts.filter((p) => p.isActive)}
                 guides={guides}
                 onNotify={showToast}
               />
@@ -1031,6 +1051,18 @@ export default function App() {
                     prepaidTokens={prepaidTokens}
                     onOpenQuickEntry={handleOpenQuickEntry}
                     onNavigateTab={setActiveUtilityTab}
+                    onExportExcel={handleExportExcel}
+                    onOpenReport={() => setIsReportModalOpen(true)}
+                  />
+                )}
+
+                {activeUtilityTab === 'analytics' && (
+                  <UtilityAnalytics
+                    meters={activeMeters}
+                    weeklyWater={weeklyWater}
+                    dailyWater={dailyWater}
+                    postpaidPower={postpaidPower}
+                    prepaidTokens={prepaidTokens}
                     onExportExcel={handleExportExcel}
                     onOpenReport={() => setIsReportModalOpen(true)}
                   />
@@ -1222,7 +1254,11 @@ export default function App() {
             </div>
           ) : (
             <div className="text-[11px] text-slate-500 dark:text-slate-400">
-              Currency: KSH · Weekly Reporting Cycle: Sunday – Friday
+              {activeDivision === 'sensory_garden'
+                ? 'Currency: KSH · Weekly Reporting Cycle: Sunday – Saturday'
+                : activeDivision === 'limuru_ebikes'
+                  ? 'Currency: KSH · Weekly Reporting Cycle: Sunday – Friday'
+                  : 'Currency: KSH · Sensory Garden: Sun–Sat · Limuru E-Bikes: Sun–Fri'}
             </div>
           )}
         </div>

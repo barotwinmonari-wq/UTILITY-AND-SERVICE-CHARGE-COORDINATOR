@@ -299,6 +299,15 @@ export async function upsertProduct(product: SensoryProduct): Promise<SensoryPro
   return next;
 }
 
+export async function deleteProduct(
+  product: SensoryProduct
+): Promise<SensoryProduct[]> {
+  return upsertProduct({
+    ...product,
+    isActive: false,
+  });
+}
+
 // --- Sensory Garden Bookings ---
 
 export function getLocalSensoryBookings(): SensoryGardenBooking[] {

@@ -25,6 +25,7 @@ import { createGoogleCalendarEvent } from '../utils/googleCalendarSync';
 import { CalendarMappingSettings } from '../utils/experiencesStorage';
 import { EbikeSubTab } from './Navbar';
 import { GuideSelector } from './GuideSelector';
+import { LimuruEbikesAnalytics } from './LimuruEbikesAnalytics';
 import { GoogleCalendarPanel } from './GoogleCalendarPanel';
 import {
   Bike,
@@ -1025,6 +1026,14 @@ export const LimuruEbikesDashboard: React.FC<LimuruEbikesDashboardProps> = ({
             </table>
           </div>
         </div>
+      )}
+
+      {activeSubTab === 'analytics' && (
+        <LimuruEbikesAnalytics
+          ebikeBookings={ebikeBookings}
+          guides={guides}
+          onNotify={onNotify}
+        />
       )}
 
       {activeSubTab === 'calendar' && (

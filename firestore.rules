@@ -458,14 +458,14 @@ service cloud.firestore {
             ])
           )
           ||
-          // Tier 2: Any verified staff member can deduct stock on POS sale or log restock
+          // Tier 2: Any verified staff member can deduct stock, log restock, or remove/archive a product
           (
             incoming().diff(existing()).affectedKeys().hasOnly([
-              'stockQty', 'variantStock', 'lastRestockAt', 'updatedAt'
+              'stockQty', 'variantStock', 'isActive', 'lastRestockAt', 'updatedAt'
             ])
           )
         );
-      allow delete: if isAdmin() && isValidId(productId);
+      allow delete: if isValidId(productId) && (isAdmin() || (isVerifiedUser() && existing().createdByUid == request.auth.uid));
     }
 
     // Sensory Garden POS Sales (protected per creator/admin)

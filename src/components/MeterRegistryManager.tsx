@@ -24,7 +24,9 @@ import {
   RotateCcw,
   X,
   AlertCircle,
+  ExternalLink,
 } from 'lucide-react';
+import { getFullBrowserTabUrl, isGisLoaded } from '../utils/googleAuth';
 
 interface MeterRegistryManagerProps {
   meters: MeterDefinition[];
@@ -32,6 +34,9 @@ interface MeterRegistryManagerProps {
   isOwner: boolean;
   currentUser: AppUser | null;
   onSignInAsOwner: () => void;
+  onDirectGisSignInAsOwner?: () => void;
+  ownerAuthError?: string | null;
+  onDismissOwnerAuthError?: () => void;
   onOnboardMeter: (input: {
     name: string;
     category: MeterCategory;
@@ -55,6 +60,9 @@ export const MeterRegistryManager: React.FC<MeterRegistryManagerProps> = ({
   isOwner,
   currentUser,
   onSignInAsOwner,
+  onDirectGisSignInAsOwner,
+  ownerAuthError,
+  onDismissOwnerAuthError,
   onOnboardMeter,
   onRemoveMeter,
   onRestoreMeter,
@@ -315,6 +323,51 @@ export const MeterRegistryManager: React.FC<MeterRegistryManagerProps> = ({
             </button>
           </div>
         </div>
+
+        {ownerAuthError && !isOwner && (
+          <div className="p-3.5 rounded-lg bg-amber-50 dark:bg-amber-950/60 border border-amber-200 dark:border-amber-800 text-amber-900 dark:text-amber-200 text-xs space-y-2.5">
+            <div className="flex items-start justify-between gap-2">
+              <div className="flex items-start gap-2">
+                <AlertCircle className="w-4 h-4 shrink-0 text-amber-600 mt-0.5" />
+                <div>
+                  <div className="font-bold">Owner sign-in could not be completed</div>
+                  <div className="text-[11px] mt-0.5 leading-relaxed">{ownerAuthError}</div>
+                </div>
+              </div>
+              {onDismissOwnerAuthError && (
+                <button
+                  type="button"
+                  onClick={onDismissOwnerAuthError}
+                  className="p-1 text-amber-700 dark:text-amber-300 hover:bg-amber-100 dark:hover:bg-amber-900/50 rounded"
+                  aria-label="Dismiss sign-in alert"
+                >
+                  <X className="w-3.5 h-3.5" />
+                </button>
+              )}
+            </div>
+            <div className="flex flex-wrap items-center gap-2">
+              {isGisLoaded() && onDirectGisSignInAsOwner && (
+                <button
+                  type="button"
+                  onClick={onDirectGisSignInAsOwner}
+                  className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-bold text-white bg-emerald-600 hover:bg-emerald-700 rounded-lg transition-colors"
+                >
+                  <ShieldCheck className="w-3.5 h-3.5" />
+                  <span>Try Direct Google OAuth</span>
+                </button>
+              )}
+              <a
+                href={getFullBrowserTabUrl('meter_registry')}
+                target="_blank"
+                rel="noopener noreferrer"
+                className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold text-amber-900 dark:text-amber-100 bg-amber-100/80 hover:bg-amber-200/80 dark:bg-amber-900/50 dark:hover:bg-amber-900 border border-amber-300 dark:border-amber-700 rounded-lg transition-colors"
+              >
+                <ExternalLink className="w-3.5 h-3.5" />
+                <span>Open App in Full Browser Tab to Sign In</span>
+              </a>
+            </div>
+          </div>
+        )}
 
         {actionError && (
           <div className="p-3 rounded-lg bg-red-50 dark:bg-red-950/60 border border-red-200 dark:border-red-800 text-red-700 dark:text-red-300 text-xs flex items-center gap-2">

@@ -2,6 +2,7 @@ import { initializeApp, getApps, getApp } from 'firebase/app';
 import {
   getAuth,
   signInWithPopup,
+  signInWithCredential,
   GoogleAuthProvider,
   onAuthStateChanged,
   signOut,
@@ -16,17 +17,25 @@ export const auth = getAuth(app);
 
 export const REQUIRED_SHEETS_SCOPE =
   'https://www.googleapis.com/auth/spreadsheets';
+export const REQUIRED_CALENDAR_EVENTS_SCOPE =
+  'https://www.googleapis.com/auth/calendar.events';
+export const REQUIRED_CALENDAR_LIST_SCOPE =
+  'https://www.googleapis.com/auth/calendar.calendarlist.readonly';
 
-// Scopes for Google Sheets & user profile
-export const SPREADSHEET_SCOPES = [
+// Unified scopes for Google Calendar, Google Sheets, & user profile
+export const WORKSPACE_SCOPES = [
+  REQUIRED_CALENDAR_EVENTS_SCOPE,
+  REQUIRED_CALENDAR_LIST_SCOPE,
   REQUIRED_SHEETS_SCOPE,
   'https://www.googleapis.com/auth/userinfo.email',
   'https://www.googleapis.com/auth/userinfo.profile',
 ];
 
-function buildGoogleProvider(forceConsent = true): GoogleAuthProvider {
+export const SPREADSHEET_SCOPES = WORKSPACE_SCOPES;
+
+function buildGoogleProvider(forceConsent = false): GoogleAuthProvider {
   const p = new GoogleAuthProvider();
-  SPREADSHEET_SCOPES.forEach((scope) => p.addScope(scope));
+  WORKSPACE_SCOPES.forEach((scope) => p.addScope(scope));
   p.setCustomParameters({
     prompt: forceConsent ? 'select_account consent' : 'select_account',
     include_granted_scopes: 'true',
@@ -98,6 +107,25 @@ export function isRunningInIframe(): boolean {
   } catch {
     return true;
   }
+}
+
+export function getFullBrowserTabUrl(tab?: string): string {
+  if (typeof window === 'undefined') return '#';
+  try {
+    const url = new URL(window.location.href);
+    if (tab) {
+      url.searchParams.set('tab', tab);
+    }
+    return url.toString();
+  } catch {
+    return window.location.href;
+  }
+}
+
+export function isGisLoaded(): boolean {
+  if (typeof window === 'undefined') return false;
+  const g = (window as unknown as { google?: any }).google;
+  return Boolean(g?.accounts?.oauth2?.initTokenClient);
 }
 
 /**
@@ -226,7 +254,7 @@ function createAuthError(message: string, code?: string): AuthTriggerError {
 export function triggerGoogleSignIn(
   onSuccess: (user: AppUser, token: string) => void,
   onError: (err: AuthTriggerError) => void,
-  forceConsent = true
+  forceConsent = false
 ) {
   isSigningIn = true;
   const activeProvider = buildGoogleProvider(forceConsent);
@@ -242,14 +270,6 @@ export function triggerGoogleSignIn(
       }
 
       const token = credential.accessToken;
-      const scopeCheck = await verifyTokenHasSheetsScope(token);
-      if (scopeCheck.checked && !scopeCheck.hasSheetsScope) {
-        throw createAuthError(
-          `Signed in as ${result.user.email || 'your Google account'}, but Google Sheets permission was not granted. On the Google consent screen, make sure to check the box for "See, edit, create, and delete all your Google Sheets spreadsheets" and click Continue.`,
-          'auth/insufficient-scopes'
-        );
-      }
-
       const appUser: AppUser = {
         uid: result.user.uid,
         email: result.user.email,
@@ -321,6 +341,154 @@ export function triggerGoogleSignIn(
 }
 
 /**
+ * Direct Google Identity Services (GIS) OAuth 2.0 Token Popup + Firebase signInWithCredential.
+ * Bypasses Firebase's cross-origin firebaseapp.com/__/auth/iframe handshake so Google Sign-In
+ * can succeed even when Chrome restricts third-party cookies in iframes or strict profiles.
+ * Must be called synchronously inside a user click handler.
+ */
+export function triggerDirectGisSignIn(
+  onSuccess: (user: AppUser, token: string) => void,
+  onError: (err: AuthTriggerError) => void,
+  forceConsent = false
+) {
+  const g =
+    typeof window !== 'undefined'
+      ? (window as unknown as { google?: any }).google
+      : undefined;
+
+  if (!g?.accounts?.oauth2?.initTokenClient) {
+    onError(
+      createAuthError(
+        'Google Identity Services script is still loading or blocked by network rules. Try again in a moment or click "Open App in Full Browser Tab to Sign In".',
+        'auth/gis-not-loaded'
+      )
+    );
+    return;
+  }
+
+  if (!firebaseConfig.oAuthClientId) {
+    onError(
+      createAuthError(
+        'OAuth Client ID is missing in Firebase configuration.',
+        'auth/missing-client-id'
+      )
+    );
+    return;
+  }
+
+  isSigningIn = true;
+
+  try {
+    const tokenClient = g.accounts.oauth2.initTokenClient({
+      client_id: firebaseConfig.oAuthClientId,
+      scope: SPREADSHEET_SCOPES.join(' '),
+      prompt: forceConsent ? 'select_account consent' : 'select_account',
+      callback: async (resp: {
+        access_token?: string;
+        expires_in?: number | string;
+        error?: string;
+        error_description?: string;
+      }) => {
+        try {
+          if (resp.error || !resp.access_token) {
+            throw createAuthError(
+              resp.error_description ||
+                `Google authorization failed (${resp.error || 'no_token'}).`,
+              resp.error || 'auth/gis-error'
+            );
+          }
+
+          const token = resp.access_token;
+          let appUser: AppUser | null = null;
+          try {
+            const cred = GoogleAuthProvider.credential(null, token);
+            const fbRes = await signInWithCredential(auth, cred);
+            appUser = {
+              uid: fbRes.user.uid,
+              email: fbRes.user.email,
+              displayName: fbRes.user.displayName,
+              photoURL: fbRes.user.photoURL,
+            };
+          } catch (fbErr) {
+            console.warn(
+              'Direct GIS obtained Google Sheets token, Firebase credential link fallback:',
+              fbErr
+            );
+            appUser = await fetchGoogleUserProfile(token, false);
+          }
+
+          const expiresSec = Number(resp.expires_in) || 3600;
+          notifyAuthListeners(appUser, token, expiresSec);
+          onSuccess(appUser, token);
+        } catch (err: any) {
+          onError(
+            err instanceof Error
+              ? (err as AuthTriggerError)
+              : createAuthError(String(err), 'auth/gis-callback-error')
+          );
+        } finally {
+          isSigningIn = false;
+        }
+      },
+      error_callback: (err: { type?: string; message?: string }) => {
+        isSigningIn = false;
+        const type = err?.type || 'unknown';
+        if (type === 'popup_failed_to_open') {
+          onError(
+            createAuthError(
+              'Browser blocked the Google OAuth popup. Allow popups for this site or open the app in a full browser tab.',
+              'auth/popup-blocked'
+            )
+          );
+        } else if (type === 'popup_closed') {
+          onError(
+            createAuthError(
+              'The direct Google OAuth window closed before completing. If you saw an origin error or cookie block, click "Open App in Full Browser Tab to Sign In" below.',
+              'auth/gis-popup-closed'
+            )
+          );
+        } else {
+          onError(
+            createAuthError(
+              err?.message || `Direct Google OAuth error (${type}).`,
+              `auth/gis-${type}`
+            )
+          );
+        }
+      },
+    });
+
+    tokenClient.requestAccessToken();
+  } catch (err: any) {
+    isSigningIn = false;
+    onError(
+      createAuthError(
+        err?.message || 'Unable to launch Direct Google OAuth.',
+        'auth/gis-init-failed'
+      )
+    );
+  }
+}
+
+/**
+ * Single-step Google Account Linker:
+ * - Inside an embedded iframe where Google Identity Services is ready, uses Direct GIS OAuth
+ *   immediately on the first click to avoid Chrome's Firebase iframe third-party cookie failure.
+ * - Outside an iframe (full browser tab) or when GIS is unavailable, uses single-step Firebase popup.
+ */
+export function triggerSingleStepGoogleLink(
+  onSuccess: (user: AppUser, token: string) => void,
+  onError: (err: AuthTriggerError) => void,
+  forceConsent = false
+) {
+  if (isRunningInIframe() && isGisLoaded()) {
+    triggerDirectGisSignIn(onSuccess, onError, forceConsent);
+    return;
+  }
+  triggerGoogleSignIn(onSuccess, onError, forceConsent);
+}
+
+/**
  * Allows entering a valid Google OAuth Access Token manually (e.g. from gcloud or OAuth Playground)
  */
 export async function setManualAccessToken(token: string): Promise<AppUser> {
@@ -335,7 +503,20 @@ export async function setManualAccessToken(token: string): Promise<AppUser> {
     );
   }
 
-  const user = await fetchGoogleUserProfile(clean, !scopeCheck.checked);
+  let user: AppUser | null = null;
+  try {
+    const cred = GoogleAuthProvider.credential(null, clean);
+    const fbRes = await signInWithCredential(auth, cred);
+    user = {
+      uid: fbRes.user.uid,
+      email: fbRes.user.email,
+      displayName: fbRes.user.displayName,
+      photoURL: fbRes.user.photoURL,
+    };
+  } catch {
+    user = await fetchGoogleUserProfile(clean, !scopeCheck.checked);
+  }
+
   notifyAuthListeners(user, clean, 3600);
   return user;
 }

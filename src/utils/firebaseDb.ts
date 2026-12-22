@@ -26,7 +26,8 @@ import {
 export const OWNER_EMAIL = 'utilityandservicechargecoordin@gmail.com';
 
 const app = getApps().length === 0 ? initializeApp(firebaseConfig) : getApp();
-export const db = getFirestore(app, firebaseConfig.firestoreDatabaseId);
+const databaseId = (firebaseConfig as { firestoreDatabaseId?: string }).firestoreDatabaseId;
+export const db = databaseId ? getFirestore(app, databaseId) : getFirestore(app);
 export const fbAuth = getAuth(app);
 
 export enum OperationType {
@@ -141,6 +142,10 @@ export async function fetchSharedWorkspaceConfig(): Promise<SharedWorkspaceLinkS
       },
       meterWorksheets: data.meterWorksheets || {},
       appsScriptBridgeUrl: data.appsScriptBridgeUrl || '',
+      sensoryCalendarId: data.sensoryCalendarId || 'primary',
+      sensoryCalendarName: data.sensoryCalendarName || 'Primary Calendar',
+      ebikeCalendarId: data.ebikeCalendarId || 'primary',
+      ebikeCalendarName: data.ebikeCalendarName || 'Primary Calendar',
     };
   } catch (error) {
     handleFirestoreError(error, OperationType.GET, path);
@@ -181,6 +186,10 @@ export function subscribeSharedWorkspaceConfig(
         },
         meterWorksheets: data.meterWorksheets || {},
         appsScriptBridgeUrl: data.appsScriptBridgeUrl || '',
+        sensoryCalendarId: data.sensoryCalendarId || 'primary',
+        sensoryCalendarName: data.sensoryCalendarName || 'Primary Calendar',
+        ebikeCalendarId: data.ebikeCalendarId || 'primary',
+        ebikeCalendarName: data.ebikeCalendarName || 'Primary Calendar',
       });
     },
     (error) => {
@@ -243,6 +252,18 @@ export async function saveSharedWorkspaceConfigToCloud(params: {
     updatedAt: serverTimestamp(),
   };
 
+  if (params.sheetsConfig.sensoryCalendarId) {
+    payload.sensoryCalendarId = cleanString(params.sheetsConfig.sensoryCalendarId, 200);
+  }
+  if (params.sheetsConfig.sensoryCalendarName) {
+    payload.sensoryCalendarName = cleanString(params.sheetsConfig.sensoryCalendarName, 160);
+  }
+  if (params.sheetsConfig.ebikeCalendarId) {
+    payload.ebikeCalendarId = cleanString(params.sheetsConfig.ebikeCalendarId, 200);
+  }
+  if (params.sheetsConfig.ebikeCalendarName) {
+    payload.ebikeCalendarName = cleanString(params.sheetsConfig.ebikeCalendarName, 160);
+  }
   if (params.linkedAccountName) {
     payload.linkedAccountName = cleanString(params.linkedAccountName, 120);
   }

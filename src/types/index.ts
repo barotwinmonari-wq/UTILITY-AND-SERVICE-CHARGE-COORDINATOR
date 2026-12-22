@@ -131,6 +131,10 @@ export interface GoogleSheetsConfig {
   worksheets: GoogleSheetsWorksheetMapping;
   meterWorksheets?: Record<string, string>;
   appsScriptBridgeUrl?: string;
+  sensoryCalendarId?: string;
+  sensoryCalendarName?: string;
+  ebikeCalendarId?: string;
+  ebikeCalendarName?: string;
   lastSyncTimestamp?: number;
   lastSyncStatus?: 'idle' | 'success' | 'error' | 'syncing';
   lastSyncMessage?: string;
@@ -152,6 +156,10 @@ export interface SharedWorkspaceLinkState {
   worksheets: GoogleSheetsWorksheetMapping;
   meterWorksheets: Record<string, string>;
   appsScriptBridgeUrl?: string;
+  sensoryCalendarId?: string;
+  sensoryCalendarName?: string;
+  ebikeCalendarId?: string;
+  ebikeCalendarName?: string;
 }
 
 export interface MeterRegistryDoc extends MeterDefinition {
@@ -223,3 +231,168 @@ export interface WaterBillingInvoice {
   sourceNote?: string;
   lineItems?: WaterInvoiceReadingItem[];
 }
+
+// --- Dual-Business Operations: Sensory Garden Kenya & Limuru E-Bikes Tigoni ---
+
+export type BusinessDivision =
+  | 'utility'
+  | 'sensory_garden'
+  | 'limuru_ebikes'
+  | 'combined_analytics';
+
+export type ResidencyStatus = 'resident' | 'non_resident';
+
+export type BookingStatus = 'booked' | 'checked_in' | 'completed' | 'cancelled';
+
+export type ExperiencePaymentMethod =
+  | 'M-Pesa'
+  | 'Cash'
+  | 'Card'
+  | 'Bank Transfer'
+  | 'Pending';
+
+export interface GuideProfile {
+  id: string;
+  name: string;
+  divisions: Array<'sensory_garden' | 'limuru_ebikes'>;
+  isActive: boolean;
+  isDefault: boolean;
+  createdByUid?: string;
+}
+
+export interface SensoryGardenBooking {
+  id: string;
+  clientName: string;
+  clientPhone?: string;
+  clientEmail?: string;
+  visitDate: string; // YYYY-MM-DD
+  startTime: string; // HH:mm
+  endTime: string; // HH:mm
+  residencyStatus: ResidencyStatus;
+  adultsCount: number;
+  teensCount: number;
+  childrenCount: number;
+  totalGuests: number;
+  totalAmountKsh: number;
+  assignedGuides: string[]; // guide names
+  perGuideShareKsh: number;
+  status: BookingStatus;
+  paymentMethod: ExperiencePaymentMethod;
+  source: 'direct' | 'ebike_combo' | 'google_calendar';
+  linkedEbikeBookingId?: string;
+  googleCalendarEventId?: string;
+  googleCalendarId?: string;
+  notes?: string;
+  createdByUid?: string;
+  createdAtMs: number;
+}
+
+export interface SensoryProduct {
+  id: string;
+  name: string;
+  category: string;
+  unitLabel: string;
+  priceKsh: number;
+  stockQty: number;
+  lowStockThreshold: number;
+  variants?: string[];
+  variantStock?: Record<string, number>;
+  notes?: string;
+  isActive: boolean;
+  lastRestockAt?: number;
+  createdByUid?: string;
+}
+
+export interface SensoryPosSaleItem {
+  productId: string;
+  productName: string;
+  variant?: string;
+  quantity: number;
+  unitPriceKsh: number;
+  subtotalKsh: number;
+}
+
+export interface SensoryPosSale {
+  id: string;
+  saleDate: string; // YYYY-MM-DD
+  customerName?: string;
+  items: SensoryPosSaleItem[];
+  totalAmountKsh: number;
+  assignedGuides: string[];
+  perGuideShareKsh: number;
+  paymentMethod: 'M-Pesa' | 'Cash' | 'Card' | 'Bank Transfer';
+  notes?: string;
+  createdByUid?: string;
+  createdAtMs: number;
+}
+
+export type EbikePackageId =
+  | 'in_farm_trail'
+  | 'tigoni_trail'
+  | 'in_farm_sensory_combo'
+  | 'couples_scenic_ride'
+  | 'friends_family_tier_1'
+  | 'friends_family_tier_2';
+
+export interface EbikePackageDef {
+  id: EbikePackageId;
+  name: string;
+  ratePerPersonKsh: number;
+  durationLabel: string;
+  description: string;
+  includesSensoryGardenTour: boolean;
+  sensoryCrossLinkPerPersonKsh?: number;
+}
+
+export interface EbikeBooking {
+  id: string;
+  clientName: string;
+  clientPhone?: string;
+  clientEmail?: string;
+  rideDate: string; // YYYY-MM-DD
+  startTime: string; // HH:mm
+  endTime: string; // HH:mm
+  packageId: EbikePackageId;
+  packageName: string;
+  ratePerPersonKsh: number;
+  participantsCount: number;
+  totalAmountKsh: number;
+  includesSensoryGardenTour: boolean;
+  linkedSensoryBookingId?: string;
+  sensoryCrossLinkShareKsh?: number;
+  assignedGuides: string[];
+  perGuideShareKsh: number;
+  status: BookingStatus;
+  paymentMethod: ExperiencePaymentMethod;
+  googleCalendarEventId?: string;
+  googleCalendarId?: string;
+  notes?: string;
+  createdByUid?: string;
+  createdAtMs: number;
+}
+
+export interface GoogleCalendarInfo {
+  id: string;
+  summary: string;
+  primary?: boolean;
+  accessRole?: string;
+  backgroundColor?: string;
+  timeZone?: string;
+}
+
+export interface GoogleCalendarEvent {
+  id: string;
+  calendarId: string;
+  summary: string;
+  description?: string;
+  location?: string;
+  startIso: string;
+  endIso: string;
+  dateStr: string;
+  startTime: string;
+  endTime: string;
+  htmlLink?: string;
+  status?: string;
+  updated?: string;
+}
+

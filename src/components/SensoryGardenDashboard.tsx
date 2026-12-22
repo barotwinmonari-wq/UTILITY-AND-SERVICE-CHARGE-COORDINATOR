@@ -1,0 +1,936 @@
+import React, { useMemo, useState } from 'react';
+import sensoryHeroImg from '../assets/images/sensory_garden_kenya_1797597940780.jpg';
+import {
+  AppUser,
+  BookingStatus,
+  EbikeBooking,
+  ExperiencePaymentMethod,
+  GoogleCalendarEvent,
+  GuideProfile,
+  ResidencyStatus,
+  SensoryGardenBooking,
+  SensoryPosSale,
+  SensoryProduct,
+} from '../types';
+import { SENSORY_GARDEN_RATES } from '../data/experiencesCatalog';
+import {
+  calculatePerGuideShare,
+  calculateSensoryTourFee,
+  computeGuidePerformance,
+  formatKsh,
+  getAvailableSunFriWeeks,
+  getSundayToFridayWeekInfo,
+} from '../utils/experiencesLogic';
+import { createGoogleCalendarEvent } from '../utils/googleCalendarSync';
+import { CalendarMappingSettings } from '../utils/experiencesStorage';
+import { SensorySubTab } from './Navbar';
+import { GuideSelector } from './GuideSelector';
+import { SensoryPosInventory } from './SensoryPosInventory';
+import { GoogleCalendarPanel } from './GoogleCalendarPanel';
+import {
+  CheckCircle2,
+  Calendar,
+  Search,
+  Trash2,
+  UserCheck,
+  Sprout,
+} from 'lucide-react';
+
+interface SensoryGardenDashboardProps {
+  activeSubTab: SensorySubTab;
+  onSubTabChange: (tab: SensorySubTab) => void;
+  bookings: SensoryGardenBooking[];
+  ebikeBookings: EbikeBooking[];
+  products: SensoryProduct[];
+  posSales: SensoryPosSale[];
+  guides: GuideProfile[];
+  currentUser: AppUser | null;
+  accessToken: string | null;
+  onGoogleSignIn: () => void;
+  onDirectGisSignIn: () => void;
+  isSigningIn?: boolean;
+  authError?: string | null;
+  calendarMapping: CalendarMappingSettings;
+  onSaveCalendarMapping: (cfg: CalendarMappingSettings) => void;
+  onSaveBooking: (booking: SensoryGardenBooking) => Promise<void>;
+  onDeleteBooking: (id: string) => Promise<void>;
+  onCompletePosSale: (
+    sale: SensoryPosSale,
+    updatedProducts: SensoryProduct[]
+  ) => Promise<void>;
+  onUpdateProduct: (product: SensoryProduct) => Promise<void>;
+  onAddGuide: (name: string) => Promise<void>;
+  onNotify: (msg: string) => void;
+  openRegisterSignal?: number;
+}
+
+export const SensoryGardenDashboard: React.FC<SensoryGardenDashboardProps> = ({
+  activeSubTab,
+  onSubTabChange,
+  bookings,
+  ebikeBookings,
+  products,
+  posSales,
+  guides,
+  currentUser,
+  accessToken,
+  onGoogleSignIn,
+  onDirectGisSignIn,
+  isSigningIn,
+  authError,
+  calendarMapping,
+  onSaveCalendarMapping,
+  onSaveBooking,
+  onDeleteBooking,
+  onCompletePosSale,
+  onUpdateProduct,
+  onAddGuide,
+  onNotify,
+}) => {
+  // Registration form state
+  const [clientName, setClientName] = useState('');
+  const [clientPhone, setClientPhone] = useState('');
+  const [clientEmail, setClientEmail] = useState('');
+  const [visitDate, setVisitDate] = useState(() =>
+    new Date().toISOString().split('T')[0]
+  );
+  const [startTime, setStartTime] = useState('10:00');
+  const [endTime, setEndTime] = useState('12:00');
+  const [residencyStatus, setResidencyStatus] =
+    useState<ResidencyStatus>('resident');
+  const [adultsCount, setAdultsCount] = useState<number>(2);
+  const [teensCount, setTeensCount] = useState<number>(0);
+  const [childrenCount, setChildrenCount] = useState<number>(0);
+  const [assignedGuides, setAssignedGuides] = useState<string[]>(['Mirundia']);
+  const [status, setStatus] = useState<BookingStatus>('checked_in');
+  const [paymentMethod, setPaymentMethod] =
+    useState<ExperiencePaymentMethod>('M-Pesa');
+  const [notes, setNotes] = useState('');
+  const [syncToCalendar, setSyncToCalendar] = useState<boolean>(true);
+  const [importedCalendarEventId, setImportedCalendarEventId] = useState<
+    string | undefined
+  >(undefined);
+  const [isSaving, setIsSaving] = useState(false);
+
+  // Filters
+  const [searchQuery, setSearchQuery] = useState('');
+  const [statusFilter, setStatusFilter] = useState<string>('all');
+
+  // Weekly guide cycle filter (Sunday to Friday)
+  const availableWeeks = useMemo(
+    () => getAvailableSunFriWeeks(bookings, posSales, ebikeBookings),
+    [bookings, posSales, ebikeBookings]
+  );
+  const [selectedWeekKey, setSelectedWeekKey] = useState<string>(
+    () => getSundayToFridayWeekInfo(new Date().toISOString().split('T')[0]).weekKey
+  );
+  const [strictSunToFriOnly, setStrictSunToFriOnly] = useState<boolean>(true);
+
+  const feeCalculation = useMemo(
+    () =>
+      calculateSensoryTourFee(
+        residencyStatus,
+        adultsCount,
+        teensCount,
+        childrenCount
+      ),
+    [residencyStatus, adultsCount, teensCount, childrenCount]
+  );
+
+  const sensoryGuides = useMemo(
+    () =>
+      guides.filter(
+        (g) => g.isActive && g.divisions.includes('sensory_garden')
+      ),
+    [guides]
+  );
+
+  const guidePerformanceRows = useMemo(
+    () =>
+      computeGuidePerformance(
+        sensoryGuides.map((g) => g.name),
+        bookings,
+        posSales,
+        [],
+        { weekKey: selectedWeekKey, strictSunToFriOnly }
+      ),
+    [sensoryGuides, bookings, posSales, selectedWeekKey, strictSunToFriOnly]
+  );
+
+  const summaryMetrics = useMemo(() => {
+    const activeTours = bookings.filter((b) => b.status !== 'cancelled');
+    const directRevenue = activeTours
+      .filter((b) => b.source !== 'ebike_combo')
+      .reduce((acc, b) => acc + b.totalAmountKsh, 0);
+    const posRevenue = posSales.reduce((acc, s) => acc + s.totalAmountKsh, 0);
+    const guestsTotal = activeTours.reduce((acc, b) => acc + b.totalGuests, 0);
+    const checkedInCount = activeTours.filter(
+      (b) => b.status === 'checked_in' || b.status === 'completed'
+    ).length;
+    const comboGuests = activeTours
+      .filter((b) => b.source === 'ebike_combo')
+      .reduce((acc, b) => acc + b.totalGuests, 0);
+    return {
+      directRevenue,
+      posRevenue,
+      totalDirectAndPos: directRevenue + posRevenue,
+      guestsTotal,
+      checkedInCount,
+      comboGuests,
+    };
+  }, [bookings, posSales]);
+
+  const filteredBookings = useMemo(() => {
+    const q = searchQuery.trim().toLowerCase();
+    return bookings.filter((b) => {
+      if (statusFilter !== 'all' && b.status !== statusFilter) return false;
+      if (!q) return true;
+      return (
+        b.clientName.toLowerCase().includes(q) ||
+        b.assignedGuides.join(' ').toLowerCase().includes(q) ||
+        (b.clientPhone || '').toLowerCase().includes(q)
+      );
+    });
+  }, [bookings, searchQuery, statusFilter]);
+
+  const handleSubmitRegistration = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!clientName.trim()) {
+      onNotify('Enter the client or group name.');
+      return;
+    }
+    if (feeCalculation.totalGuests <= 0) {
+      onNotify('Include at least 1 Adult, Teen, or Child guest.');
+      return;
+    }
+    if (assignedGuides.length === 0) {
+      onNotify('Assign at least one tour guide.');
+      return;
+    }
+
+    setIsSaving(true);
+    try {
+      const bookingId = `sg_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`;
+      let gcalEventId = importedCalendarEventId;
+      let gcalId = importedCalendarEventId
+        ? calendarMapping.sensoryCalendarId || 'primary'
+        : undefined;
+
+      if (syncToCalendar && accessToken && !gcalEventId) {
+        try {
+          const targetCal = calendarMapping.sensoryCalendarId || 'primary';
+          const created = await createGoogleCalendarEvent(accessToken, targetCal, {
+            summary: `[Sensory Garden] ${clientName.trim()} (${feeCalculation.totalGuests} guests)`,
+            location: 'Sensory Garden Kenya, Gathoni Park Farm, Limuru',
+            dateStr: visitDate,
+            startTime,
+            endTime,
+            attendeeEmail: clientEmail.trim() || undefined,
+            description: `Residency: ${feeCalculation.rates.label}\nGuests: ${adultsCount}A / ${teensCount}T / ${childrenCount}C\nTotal: ${formatKsh(feeCalculation.totalAmountKsh)}\nGuides: ${assignedGuides.join(', ')}\n${notes.trim()}`,
+          });
+          gcalEventId = created.id;
+          gcalId = targetCal;
+        } catch (calErr: any) {
+          onNotify(
+            `Saved registration locally, but Google Calendar sync skipped: ${calErr?.message || 'error'}`
+          );
+        }
+      }
+
+      const newBooking: SensoryGardenBooking = {
+        id: bookingId,
+        clientName: clientName.trim(),
+        clientPhone: clientPhone.trim() || undefined,
+        clientEmail: clientEmail.trim() || undefined,
+        visitDate,
+        startTime,
+        endTime,
+        residencyStatus,
+        adultsCount: feeCalculation.adults,
+        teensCount: feeCalculation.teens,
+        childrenCount: feeCalculation.children,
+        totalGuests: feeCalculation.totalGuests,
+        totalAmountKsh: feeCalculation.totalAmountKsh,
+        assignedGuides,
+        perGuideShareKsh: calculatePerGuideShare(
+          feeCalculation.totalAmountKsh,
+          assignedGuides
+        ),
+        status,
+        paymentMethod,
+        source: importedCalendarEventId ? 'google_calendar' : 'direct',
+        googleCalendarEventId: gcalEventId,
+        googleCalendarId: gcalId,
+        notes: notes.trim() || undefined,
+        createdAtMs: Date.now(),
+      };
+
+      await onSaveBooking(newBooking);
+      setClientName('');
+      setClientPhone('');
+      setClientEmail('');
+      setNotes('');
+      setImportedCalendarEventId(undefined);
+    } finally {
+      setIsSaving(false);
+    }
+  };
+
+  const handleQuickStatusUpdate = async (
+    booking: SensoryGardenBooking,
+    nextStatus: BookingStatus
+  ) => {
+    await onSaveBooking({ ...booking, status: nextStatus });
+  };
+
+  const handleImportFromCalendar = (ev: GoogleCalendarEvent) => {
+    setClientName(ev.summary.replace(/^\[Sensory Garden\]\s*/i, ''));
+    setVisitDate(ev.dateStr);
+    setStartTime(ev.startTime);
+    setEndTime(ev.endTime);
+    setNotes(ev.description || '');
+    setImportedCalendarEventId(ev.id);
+    setStatus('booked');
+    onSubTabChange('bookings');
+    onNotify(`Loaded "${ev.summary}" into Sensory Garden registration form.`);
+  };
+
+  return (
+    <div className="space-y-6">
+      {/* Editorial Hero Banner */}
+      <div className="relative rounded-xl overflow-hidden border border-slate-200 dark:border-slate-800 bg-slate-900 min-h-[156px]">
+        <img
+          src={sensoryHeroImg}
+          alt="Sensory Garden Kenya herb and botanical pathway in Limuru"
+          referrerPolicy="no-referrer"
+          className="absolute inset-0 w-full h-full object-cover opacity-55"
+        />
+        <div className="absolute inset-0 bg-gradient-to-r from-slate-950/90 via-slate-950/70 to-slate-950/35" />
+        <div className="relative p-6 sm:p-8 flex flex-col lg:flex-row lg:items-end justify-between gap-6">
+          <div className="space-y-1.5 max-w-2xl">
+            <div className="flex items-center gap-2 text-xs text-emerald-300 font-medium">
+              <Sprout className="w-3.5 h-3.5" />
+              <span>Sensory Garden Kenya · Limuru Highlands</span>
+            </div>
+            <h1 className="text-2xl sm:text-3xl font-bold tracking-tight text-white">
+              Sensory Garden Tours, POS & Inventory
+            </h1>
+            <p className="text-xs sm:text-sm text-slate-300">
+              Client check-in with automatic Resident & Non-Resident KSH pricing, Sunday–Friday guide attribution splits, and botanical POS stock management.
+            </p>
+          </div>
+
+          <div className="grid grid-cols-2 sm:grid-cols-4 gap-4 lg:gap-6 shrink-0 text-white border-t lg:border-t-0 lg:border-l border-white/15 pt-4 lg:pt-0 lg:pl-6">
+            <div>
+              <p className="text-[11px] text-slate-300">Tour & POS Revenue</p>
+              <p className="text-base sm:text-lg font-bold font-mono tabular-nums">
+                {formatKsh(summaryMetrics.totalDirectAndPos)}
+              </p>
+            </div>
+            <div>
+              <p className="text-[11px] text-slate-300">POS Product Sales</p>
+              <p className="text-base sm:text-lg font-bold font-mono tabular-nums">
+                {formatKsh(summaryMetrics.posRevenue)}
+              </p>
+            </div>
+            <div>
+              <p className="text-[11px] text-slate-300">Total Guests</p>
+              <p className="text-base sm:text-lg font-bold font-mono tabular-nums">
+                {summaryMetrics.guestsTotal}
+              </p>
+            </div>
+            <div>
+              <p className="text-[11px] text-slate-300">Checked-In Tours</p>
+              <p className="text-base sm:text-lg font-bold font-mono tabular-nums">
+                {summaryMetrics.checkedInCount}
+              </p>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      {/* Sub-Tab Views */}
+      {activeSubTab === 'bookings' && (
+        <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
+          {/* Registration & Check-In Form (5 cols) */}
+          <form
+            onSubmit={handleSubmitRegistration}
+            className="lg:col-span-5 bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-xl p-5 space-y-4"
+          >
+            <div className="border-b border-slate-100 dark:border-slate-800 pb-3">
+              <h2 className="text-base font-semibold text-slate-900 dark:text-slate-100">
+                Client Registration & Check-In
+              </h2>
+              <p className="text-xs text-slate-500 dark:text-slate-400">
+                {importedCalendarEventId
+                  ? 'Completing booking imported from Google Calendar'
+                  : 'Calculates KSH fees by residency & age group automatically'}
+              </p>
+            </div>
+
+            <div className="space-y-3">
+              <div>
+                <label className="block text-xs font-medium text-slate-700 dark:text-slate-300 mb-1">
+                  Client / Group Name
+                </label>
+                <input
+                  type="text"
+                  required
+                  value={clientName}
+                  onChange={(e) => setClientName(e.target.value)}
+                  placeholder="e.g. Wanjiku Kamau / Tigoni School Group"
+                  className="w-full px-3 py-2 text-xs bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-lg focus:outline-hidden focus:ring-2 focus:ring-emerald-600/30"
+                />
+              </div>
+
+              <div className="grid grid-cols-2 gap-3">
+                <div>
+                  <label className="block text-xs font-medium text-slate-700 dark:text-slate-300 mb-1">
+                    Phone Number
+                  </label>
+                  <input
+                    type="tel"
+                    value={clientPhone}
+                    onChange={(e) => setClientPhone(e.target.value)}
+                    placeholder="+254 7..."
+                    className="w-full px-3 py-2 text-xs bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-lg"
+                  />
+                </div>
+                <div>
+                  <label className="block text-xs font-medium text-slate-700 dark:text-slate-300 mb-1">
+                    Email (Optional)
+                  </label>
+                  <input
+                    type="email"
+                    value={clientEmail}
+                    onChange={(e) => setClientEmail(e.target.value)}
+                    placeholder="client@example.com"
+                    className="w-full px-3 py-2 text-xs bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-lg"
+                  />
+                </div>
+              </div>
+
+              <div className="grid grid-cols-3 gap-2.5">
+                <div>
+                  <label className="block text-xs font-medium text-slate-700 dark:text-slate-300 mb-1">
+                    Visit Date
+                  </label>
+                  <input
+                    type="date"
+                    required
+                    value={visitDate}
+                    onChange={(e) => setVisitDate(e.target.value)}
+                    className="w-full px-2.5 py-2 text-xs font-mono bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-lg"
+                  />
+                </div>
+                <div>
+                  <label className="block text-xs font-medium text-slate-700 dark:text-slate-300 mb-1">
+                    Start
+                  </label>
+                  <input
+                    type="time"
+                    required
+                    value={startTime}
+                    onChange={(e) => setStartTime(e.target.value)}
+                    className="w-full px-2.5 py-2 text-xs font-mono bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-lg"
+                  />
+                </div>
+                <div>
+                  <label className="block text-xs font-medium text-slate-700 dark:text-slate-300 mb-1">
+                    End
+                  </label>
+                  <input
+                    type="time"
+                    required
+                    value={endTime}
+                    onChange={(e) => setEndTime(e.target.value)}
+                    className="w-full px-2.5 py-2 text-xs font-mono bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-lg"
+                  />
+                </div>
+              </div>
+
+              {/* Residency Selector */}
+              <div>
+                <label className="block text-xs font-medium text-slate-700 dark:text-slate-300 mb-1">
+                  Residency Rate Tier
+                </label>
+                <div className="grid grid-cols-2 gap-2">
+                  {(['resident', 'non_resident'] as ResidencyStatus[]).map(
+                    (tier) => {
+                      const info = SENSORY_GARDEN_RATES[tier];
+                      const active = residencyStatus === tier;
+                      return (
+                        <button
+                          key={tier}
+                          type="button"
+                          onClick={() => setResidencyStatus(tier)}
+                          className={`p-2.5 rounded-lg border text-left transition-colors cursor-pointer ${
+                            active
+                              ? 'bg-emerald-50 dark:bg-emerald-950/60 border-emerald-600 text-emerald-900 dark:text-emerald-200'
+                              : 'bg-white dark:bg-slate-800 border-slate-200 dark:border-slate-700 text-slate-700 dark:text-slate-300'
+                          }`}
+                        >
+                          <p className="text-xs font-semibold">{info.label}</p>
+                          <p className="text-[11px] opacity-80 font-mono tabular-nums mt-0.5">
+                            A: {info.adult.toLocaleString()} · T:{' '}
+                            {info.teen.toLocaleString()} · C:{' '}
+                            {info.child.toLocaleString()}
+                          </p>
+                        </button>
+                      );
+                    }
+                  )}
+                </div>
+              </div>
+
+              {/* Age Group Counts */}
+              <div className="grid grid-cols-3 gap-2.5">
+                <div>
+                  <label className="block text-xs font-medium text-slate-700 dark:text-slate-300 mb-1">
+                    Adults ({formatKsh(feeCalculation.rates.adult)})
+                  </label>
+                  <input
+                    type="number"
+                    min={0}
+                    value={adultsCount}
+                    onChange={(e) => setAdultsCount(Number(e.target.value))}
+                    className="w-full px-3 py-2 text-xs font-mono tabular-nums bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-lg"
+                  />
+                </div>
+                <div>
+                  <label className="block text-xs font-medium text-slate-700 dark:text-slate-300 mb-1">
+                    Teens ({formatKsh(feeCalculation.rates.teen)})
+                  </label>
+                  <input
+                    type="number"
+                    min={0}
+                    value={teensCount}
+                    onChange={(e) => setTeensCount(Number(e.target.value))}
+                    className="w-full px-3 py-2 text-xs font-mono tabular-nums bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-lg"
+                  />
+                </div>
+                <div>
+                  <label className="block text-xs font-medium text-slate-700 dark:text-slate-300 mb-1">
+                    Children ({formatKsh(feeCalculation.rates.child)})
+                  </label>
+                  <input
+                    type="number"
+                    min={0}
+                    value={childrenCount}
+                    onChange={(e) => setChildrenCount(Number(e.target.value))}
+                    className="w-full px-3 py-2 text-xs font-mono tabular-nums bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-lg"
+                  />
+                </div>
+              </div>
+
+              <GuideSelector
+                guides={sensoryGuides}
+                selectedGuides={assignedGuides}
+                onChangeSelected={setAssignedGuides}
+                totalAmountKsh={feeCalculation.totalAmountKsh}
+                onAddGuide={onAddGuide}
+                label="Assign Sensory Garden Guide(s)"
+              />
+
+              <div className="grid grid-cols-2 gap-3">
+                <div>
+                  <label className="block text-xs font-medium text-slate-700 dark:text-slate-300 mb-1">
+                    Check-In Status
+                  </label>
+                  <select
+                    value={status}
+                    onChange={(e) => setStatus(e.target.value as BookingStatus)}
+                    className="w-full px-3 py-2 text-xs bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-lg"
+                  >
+                    <option value="checked_in">Checked In (Walk-in)</option>
+                    <option value="booked">Booked (Upcoming)</option>
+                    <option value="completed">Completed</option>
+                  </select>
+                </div>
+                <div>
+                  <label className="block text-xs font-medium text-slate-700 dark:text-slate-300 mb-1">
+                    Payment Method
+                  </label>
+                  <select
+                    value={paymentMethod}
+                    onChange={(e) =>
+                      setPaymentMethod(e.target.value as ExperiencePaymentMethod)
+                    }
+                    className="w-full px-3 py-2 text-xs bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-lg"
+                  >
+                    <option value="M-Pesa">M-Pesa</option>
+                    <option value="Cash">Cash</option>
+                    <option value="Card">Card</option>
+                    <option value="Bank Transfer">Bank Transfer</option>
+                    <option value="Pending">Pending</option>
+                  </select>
+                </div>
+              </div>
+
+              <div>
+                <label className="block text-xs font-medium text-slate-700 dark:text-slate-300 mb-1">
+                  Notes (Optional)
+                </label>
+                <input
+                  type="text"
+                  value={notes}
+                  onChange={(e) => setNotes(e.target.value)}
+                  placeholder="Dietary notes, tea tasting request, wheelchair access..."
+                  className="w-full px-3 py-2 text-xs bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-lg"
+                />
+              </div>
+
+              <label className="flex items-center gap-2 text-xs text-slate-600 dark:text-slate-400 cursor-pointer">
+                <input
+                  type="checkbox"
+                  checked={syncToCalendar}
+                  onChange={(e) => setSyncToCalendar(e.target.checked)}
+                  className="rounded border-slate-300 text-emerald-700 focus:ring-emerald-600"
+                />
+                <span>
+                  Sync to Google Calendar{' '}
+                  {accessToken ? '(Ready)' : '(Connect Google in Calendar tab)'}
+                </span>
+              </label>
+
+              {/* Calculated Total Banner */}
+              <div className="p-3.5 rounded-lg bg-slate-50 dark:bg-slate-800/70 border border-slate-200 dark:border-slate-700 flex items-center justify-between">
+                <div className="text-xs text-slate-600 dark:text-slate-300">
+                  <p className="font-medium">
+                    {feeCalculation.totalGuests} Guest(s) ·{' '}
+                    {feeCalculation.rates.label}
+                  </p>
+                  <p className="text-[11px] text-slate-500 font-mono tabular-nums">
+                    {feeCalculation.adults}A + {feeCalculation.teens}T +{' '}
+                    {feeCalculation.children}C
+                  </p>
+                </div>
+                <div className="text-right">
+                  <p className="text-[11px] text-slate-500">Total Fee</p>
+                  <p className="text-lg font-bold font-mono tabular-nums text-emerald-700 dark:text-emerald-400">
+                    {formatKsh(feeCalculation.totalAmountKsh)}
+                  </p>
+                </div>
+              </div>
+
+              <button
+                type="submit"
+                disabled={isSaving}
+                className="w-full py-2.5 px-4 text-xs font-semibold text-white bg-emerald-700 hover:bg-emerald-800 rounded-lg transition-colors flex items-center justify-center gap-2 disabled:opacity-50 cursor-pointer"
+              >
+                <UserCheck className="w-4 h-4" />
+                <span>
+                  {isSaving ? 'Saving Booking...' : 'Save Client Registration'}
+                </span>
+              </button>
+            </div>
+          </form>
+
+          {/* Bookings & Check-In Ledger (7 cols) */}
+          <div className="lg:col-span-7 bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-xl overflow-hidden">
+            <div className="px-5 py-4 border-b border-slate-200 dark:border-slate-800 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+              <div>
+                <h3 className="text-base font-semibold text-slate-900 dark:text-slate-100">
+                  Farm Tour Bookings & Check-Ins
+                </h3>
+                <p className="text-xs text-slate-500 dark:text-slate-400">
+                  Includes cross-linked guests from Limuru E-Bikes combo packages
+                </p>
+              </div>
+              <div className="flex items-center gap-2">
+                <div className="relative">
+                  <Search className="w-3.5 h-3.5 text-slate-400 absolute left-2.5 top-1/2 -translate-y-1/2" />
+                  <input
+                    type="text"
+                    value={searchQuery}
+                    onChange={(e) => setSearchQuery(e.target.value)}
+                    placeholder="Search client or guide..."
+                    className="pl-8 pr-3 py-1.5 text-xs bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-lg w-44"
+                  />
+                </div>
+                <select
+                  value={statusFilter}
+                  onChange={(e) => setStatusFilter(e.target.value)}
+                  className="px-2.5 py-1.5 text-xs bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-lg"
+                >
+                  <option value="all">All Status</option>
+                  <option value="booked">Booked</option>
+                  <option value="checked_in">Checked In</option>
+                  <option value="completed">Completed</option>
+                  <option value="cancelled">Cancelled</option>
+                </select>
+              </div>
+            </div>
+
+            {filteredBookings.length === 0 ? (
+              <div className="p-10 text-center space-y-2">
+                <p className="text-sm font-medium text-slate-700 dark:text-slate-300">
+                  No Sensory Garden bookings recorded yet
+                </p>
+                <p className="text-xs text-slate-500 dark:text-slate-400">
+                  Register a client on the left or import an event from Google Calendar.
+                </p>
+              </div>
+            ) : (
+              <div className="divide-y divide-slate-100 dark:divide-slate-800">
+                {filteredBookings.map((b) => (
+                  <div
+                    key={b.id}
+                    className="p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3 hover:bg-slate-50/70 dark:hover:bg-slate-800/30"
+                  >
+                    <div className="space-y-1 min-w-0">
+                      <div className="flex flex-wrap items-center gap-2">
+                        <span className="text-sm font-semibold text-slate-900 dark:text-slate-100">
+                          {b.clientName}
+                        </span>
+                        <span className="text-xs text-slate-500 font-mono tabular-nums">
+                          · {b.visitDate} ({b.startTime}–{b.endTime})
+                        </span>
+                        {b.googleCalendarEventId && (
+                          <span className="inline-flex items-center gap-1 text-[11px] text-emerald-700 dark:text-emerald-400">
+                            · <Calendar className="w-3 h-3" /> Synced
+                          </span>
+                        )}
+                      </div>
+
+                      <div className="flex flex-wrap items-center gap-2 text-xs text-slate-600 dark:text-slate-400">
+                        <span>
+                          {b.residencyStatus === 'resident'
+                            ? 'Resident'
+                            : 'Non-Resident'}
+                        </span>
+                        <span aria-hidden="true">·</span>
+                        <span className="font-mono tabular-nums">
+                          {b.adultsCount}A / {b.teensCount}T / {b.childrenCount}C
+                        </span>
+                        <span aria-hidden="true">·</span>
+                        <span>
+                          Guides: {b.assignedGuides.join(' & ')}
+                          {b.assignedGuides.length > 1 &&
+                            ` (${formatKsh(b.perGuideShareKsh)} ea)`}
+                        </span>
+                        {b.source === 'ebike_combo' && (
+                          <>
+                            <span aria-hidden="true">·</span>
+                            <span className="font-medium text-sky-700 dark:text-sky-400">
+                              Cross-linked from E-Bikes Combo
+                            </span>
+                          </>
+                        )}
+                      </div>
+                    </div>
+
+                    <div className="flex items-center justify-between sm:justify-end gap-3 shrink-0">
+                      <div className="text-right">
+                        <p className="text-sm font-bold font-mono tabular-nums text-slate-900 dark:text-slate-100">
+                          {b.source === 'ebike_combo'
+                            ? `${formatKsh(b.totalAmountKsh)} share`
+                            : formatKsh(b.totalAmountKsh)}
+                        </p>
+                        <p className="text-[11px] text-slate-500">
+                          {b.paymentMethod} ·{' '}
+                          <span
+                            className={
+                              b.status === 'checked_in' ||
+                              b.status === 'completed'
+                                ? 'text-emerald-700 dark:text-emerald-400 font-semibold'
+                                : b.status === 'cancelled'
+                                  ? 'text-red-600 font-semibold'
+                                  : 'text-amber-700 dark:text-amber-400 font-semibold'
+                            }
+                          >
+                            {b.status === 'checked_in'
+                              ? 'Checked In'
+                              : b.status === 'completed'
+                                ? 'Completed'
+                                : b.status === 'cancelled'
+                                  ? 'Cancelled'
+                                  : 'Booked'}
+                          </span>
+                        </p>
+                      </div>
+
+                      <div className="flex items-center gap-1.5">
+                        {b.status === 'booked' && (
+                          <button
+                            type="button"
+                            onClick={() =>
+                              handleQuickStatusUpdate(b, 'checked_in')
+                            }
+                            className="px-2.5 py-1.5 text-xs font-semibold text-white bg-emerald-700 hover:bg-emerald-800 rounded-lg cursor-pointer whitespace-nowrap"
+                          >
+                            Check In
+                          </button>
+                        )}
+                        {b.status === 'checked_in' && (
+                          <button
+                            type="button"
+                            onClick={() =>
+                              handleQuickStatusUpdate(b, 'completed')
+                            }
+                            className="inline-flex items-center gap-1 px-2.5 py-1.5 text-xs font-medium text-slate-700 dark:text-slate-200 border border-slate-200 dark:border-slate-700 rounded-lg hover:bg-slate-100 dark:hover:bg-slate-800 cursor-pointer whitespace-nowrap"
+                          >
+                            <CheckCircle2 className="w-3.5 h-3.5 text-emerald-600" />
+                            <span>Complete</span>
+                          </button>
+                        )}
+                        <button
+                          type="button"
+                          onClick={() => {
+                            if (
+                              confirm(
+                                `Delete Sensory Garden booking for ${b.clientName}?`
+                              )
+                            ) {
+                              onDeleteBooking(b.id);
+                            }
+                          }}
+                          className="p-1.5 text-slate-400 hover:text-red-600 rounded-lg cursor-pointer"
+                          title="Delete booking"
+                        >
+                          <Trash2 className="w-3.5 h-3.5" />
+                        </button>
+                      </div>
+                    </div>
+                  </div>
+                ))}
+              </div>
+            )}
+          </div>
+        </div>
+      )}
+
+      {activeSubTab === 'pos_inventory' && (
+        <SensoryPosInventory
+          products={products}
+          sales={posSales}
+          guides={sensoryGuides}
+          onCompleteSale={onCompletePosSale}
+          onUpdateProduct={onUpdateProduct}
+          onAddGuide={onAddGuide}
+          onNotify={onNotify}
+        />
+      )}
+
+      {activeSubTab === 'guides' && (
+        <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-xl overflow-hidden">
+          <div className="px-5 py-4 border-b border-slate-200 dark:border-slate-800 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+            <div>
+              <h3 className="text-base font-semibold text-slate-900 dark:text-slate-100">
+                Tour Guide Weekly Attribution Ledger (Sunday – Friday)
+              </h3>
+              <p className="text-xs text-slate-500 dark:text-slate-400">
+                Shared sales are automatically split equally across all guides assigned to a tour or POS sale
+              </p>
+            </div>
+            <div className="flex flex-wrap items-center gap-2">
+              <select
+                value={selectedWeekKey}
+                onChange={(e) => setSelectedWeekKey(e.target.value)}
+                className="px-3 py-1.5 text-xs bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-lg"
+              >
+                {availableWeeks.map((w) => (
+                  <option key={w.weekKey} value={w.weekKey}>
+                    {w.label}
+                  </option>
+                ))}
+              </select>
+              <label className="inline-flex items-center gap-1.5 text-xs text-slate-600 dark:text-slate-300 cursor-pointer">
+                <input
+                  type="checkbox"
+                  checked={strictSunToFriOnly}
+                  onChange={(e) => setStrictSunToFriOnly(e.target.checked)}
+                  className="rounded border-slate-300 text-emerald-700"
+                />
+                <span>Strict Sun–Fri only</span>
+              </label>
+            </div>
+          </div>
+
+          <div className="overflow-x-auto">
+            <table className="w-full text-left border-collapse text-xs">
+              <thead>
+                <tr className="border-b border-slate-200 dark:border-slate-800 text-[11px] font-semibold text-slate-500 bg-slate-50/70 dark:bg-slate-800/40">
+                  <th className="py-3 px-4">Tour Guide</th>
+                  <th className="py-3 px-4 text-right">Sensory Solo</th>
+                  <th className="py-3 px-4 text-right">Sensory Split Share</th>
+                  <th className="py-3 px-4 text-right">POS Product Share</th>
+                  <th className="py-3 px-4 text-right">Assigned</th>
+                  <th className="py-3 px-4 text-right">Split Count</th>
+                  <th className="py-3 px-4 text-right">Total Weekly (KSH)</th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-slate-100 dark:divide-slate-800">
+                {guidePerformanceRows.map((row) => (
+                  <tr
+                    key={row.guideName}
+                    className="hover:bg-slate-50/70 dark:hover:bg-slate-800/30"
+                  >
+                    <td className="py-3 px-4 font-semibold text-slate-900 dark:text-slate-100">
+                      {row.guideName}
+                    </td>
+                    <td className="py-3 px-4 text-right font-mono tabular-nums">
+                      {formatKsh(row.sensoryTourSoloKsh)}
+                    </td>
+                    <td className="py-3 px-4 text-right font-mono tabular-nums">
+                      {formatKsh(row.sensoryTourSplitKsh)}
+                    </td>
+                    <td className="py-3 px-4 text-right font-mono tabular-nums">
+                      {formatKsh(row.posSalesKsh)}
+                    </td>
+                    <td className="py-3 px-4 text-right font-mono tabular-nums text-slate-500">
+                      {row.tourAndSaleCount}
+                    </td>
+                    <td className="py-3 px-4 text-right font-mono tabular-nums text-slate-500">
+                      {row.splitCount}
+                    </td>
+                    <td className="py-3 px-4 text-right font-mono tabular-nums font-bold text-emerald-700 dark:text-emerald-400">
+                      {formatKsh(row.totalAttributedKsh)}
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        </div>
+      )}
+
+      {activeSubTab === 'calendar' && (
+        <GoogleCalendarPanel
+          division="sensory_garden"
+          currentUser={currentUser}
+          accessToken={accessToken}
+          onGoogleSignIn={onGoogleSignIn}
+          onDirectGisSignIn={onDirectGisSignIn}
+          isSigningIn={isSigningIn}
+          authError={authError}
+          calendarMapping={calendarMapping}
+          onSaveCalendarMapping={onSaveCalendarMapping}
+          sensoryBookings={bookings}
+          ebikeBookings={ebikeBookings}
+          onImportCalendarEvent={handleImportFromCalendar}
+          onBookingCalendarLinked={async (_div, bookingId, eventId, calId) => {
+            const target = bookings.find((b) => b.id === bookingId);
+            if (!target) return;
+            await onSaveBooking({
+              ...target,
+              googleCalendarEventId: eventId || undefined,
+              googleCalendarId: calId || undefined,
+            });
+          }}
+          onBookingCalendarUpdatedFromPull={async (_div, bookingId, updates) => {
+            const target = bookings.find((b) => b.id === bookingId);
+            if (!target) return;
+            await onSaveBooking({
+              ...target,
+              visitDate: updates.dateStr,
+              startTime: updates.startTime,
+              endTime: updates.endTime,
+            });
+          }}
+          onNotify={onNotify}
+        />
+      )}
+    </div>
+  );
+};

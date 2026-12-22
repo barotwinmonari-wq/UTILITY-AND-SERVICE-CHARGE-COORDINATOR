@@ -61,6 +61,10 @@ service cloud.firestore {
           'worksheets',
           'meterWorksheets',
           'appsScriptBridgeUrl',
+          'sensoryCalendarId',
+          'sensoryCalendarName',
+          'ebikeCalendarId',
+          'ebikeCalendarName',
           'updatedByUid',
           'updatedAt'
         ])
@@ -81,7 +85,11 @@ service cloud.firestore {
         && (!data.keys().hasAny(['includeEmptyMeters']) || data.includeEmptyMeters is bool)
         && (!data.keys().hasAny(['worksheets']) || data.worksheets is map)
         && (!data.keys().hasAny(['meterWorksheets']) || data.meterWorksheets is map)
-        && (!data.keys().hasAny(['appsScriptBridgeUrl']) || (data.appsScriptBridgeUrl is string && data.appsScriptBridgeUrl.size() <= 500));
+        && (!data.keys().hasAny(['appsScriptBridgeUrl']) || (data.appsScriptBridgeUrl is string && data.appsScriptBridgeUrl.size() <= 500))
+        && (!data.keys().hasAny(['sensoryCalendarId']) || (data.sensoryCalendarId is string && data.sensoryCalendarId.size() <= 200))
+        && (!data.keys().hasAny(['sensoryCalendarName']) || (data.sensoryCalendarName is string && data.sensoryCalendarName.size() <= 160))
+        && (!data.keys().hasAny(['ebikeCalendarId']) || (data.ebikeCalendarId is string && data.ebikeCalendarId.size() <= 200))
+        && (!data.keys().hasAny(['ebikeCalendarName']) || (data.ebikeCalendarName is string && data.ebikeCalendarName.size() <= 160));
     }
 
     function isValidOwnerPrivate(data) {
@@ -97,60 +105,197 @@ service cloud.firestore {
 
     function isValidMeterDoc(data, meterId) {
       return data.keys().hasAll([
-          'id',
-          'name',
-          'category',
-          'location',
-          'unit',
-          'schedule',
-          'isRemoved',
-          'isBuiltInOverride',
-          'createdByUid',
-          'createdAt',
-          'updatedAt'
+          'id', 'name', 'category', 'location', 'unit', 'schedule',
+          'isRemoved', 'isBuiltInOverride', 'createdByUid', 'createdAt', 'updatedAt'
         ])
         && data.keys().hasOnly([
-          'id',
-          'name',
-          'category',
-          'meterNumber',
-          'location',
-          'unit',
-          'schedule',
-          'notes',
-          'targetBaselineConsumption',
-          'isRemoved',
-          'isBuiltInOverride',
-          'createdByUid',
-          'createdAt',
-          'updatedAt'
+          'id', 'name', 'category', 'meterNumber', 'location', 'unit', 'schedule',
+          'notes', 'targetBaselineConsumption', 'isRemoved', 'isBuiltInOverride',
+          'createdByUid', 'createdAt', 'updatedAt'
         ])
         && data.id is string
         && data.id == meterId
         && isValidId(data.id)
-        && data.name is string
-        && data.name.size() >= 1
-        && data.name.size() <= 120
-        && data.category in [
-          'water_weekly',
-          'water_daily_special',
-          'electricity_postpaid',
-          'electricity_prepaid'
-        ]
-        && data.location is string
-        && data.location.size() >= 1
-        && data.location.size() <= 160
+        && data.name is string && data.name.size() >= 1 && data.name.size() <= 120
+        && data.category in ['water_weekly', 'water_daily_special', 'electricity_postpaid', 'electricity_prepaid']
+        && data.location is string && data.location.size() >= 1 && data.location.size() <= 160
         && data.unit in ['m³', 'kWh']
         && data.schedule in ['Monday Weekly', 'Daily (Day/Night)', 'On Token Purchase']
         && data.isRemoved is bool
         && data.isBuiltInOverride is bool
-        && data.createdByUid is string
-        && data.createdByUid.size() <= 128
+        && data.createdByUid is string && data.createdByUid.size() <= 128
         && data.createdAt is timestamp
         && data.updatedAt == request.time
         && (!data.keys().hasAny(['meterNumber']) || (data.meterNumber is string && data.meterNumber.size() <= 64))
         && (!data.keys().hasAny(['notes']) || (data.notes is string && data.notes.size() <= 300))
         && (!data.keys().hasAny(['targetBaselineConsumption']) || data.targetBaselineConsumption is number);
+    }
+
+    function isValidGuideDoc(data, guideId) {
+      return data.keys().hasAll([
+          'id', 'name', 'divisions', 'isActive', 'isDefault',
+          'createdByUid', 'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'id', 'name', 'divisions', 'isActive', 'isDefault',
+          'createdByUid', 'createdAt', 'updatedAt'
+        ])
+        && data.id is string && data.id == guideId && isValidId(data.id)
+        && data.name is string && data.name.size() >= 1 && data.name.size() <= 80
+        && data.divisions is list && data.divisions.size() >= 1 && data.divisions.size() <= 5
+        && data.divisions[0] is string
+        && data.isActive is bool
+        && data.isDefault is bool
+        && data.createdByUid is string && data.createdByUid.size() <= 128
+        && data.createdAt is timestamp
+        && data.updatedAt == request.time;
+    }
+
+    function isValidSensoryBooking(data, bookingId) {
+      return data.keys().hasAll([
+          'id', 'clientName', 'visitDate', 'startTime', 'endTime',
+          'residencyStatus', 'adultsCount', 'teensCount', 'childrenCount',
+          'totalGuests', 'totalAmountKsh', 'assignedGuides', 'perGuideShareKsh',
+          'status', 'paymentMethod', 'source', 'createdByUid', 'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'id', 'clientName', 'clientPhone', 'clientEmail', 'visitDate',
+          'startTime', 'endTime', 'residencyStatus', 'adultsCount', 'teensCount',
+          'childrenCount', 'totalGuests', 'totalAmountKsh', 'assignedGuides',
+          'perGuideShareKsh', 'status', 'paymentMethod', 'source',
+          'linkedEbikeBookingId', 'googleCalendarEventId', 'googleCalendarId',
+          'notes', 'createdByUid', 'createdAt', 'updatedAt'
+        ])
+        && data.id is string && data.id == bookingId && isValidId(data.id)
+        && data.clientName is string && data.clientName.size() >= 1 && data.clientName.size() <= 120
+        && data.visitDate is string && data.visitDate.size() >= 8 && data.visitDate.size() <= 20
+        && data.startTime is string && data.startTime.size() >= 4 && data.startTime.size() <= 10
+        && data.endTime is string && data.endTime.size() >= 4 && data.endTime.size() <= 10
+        && data.residencyStatus in ['resident', 'non_resident']
+        && data.adultsCount is number && data.adultsCount >= 0 && data.adultsCount <= 500
+        && data.teensCount is number && data.teensCount >= 0 && data.teensCount <= 500
+        && data.childrenCount is number && data.childrenCount >= 0 && data.childrenCount <= 500
+        && data.totalGuests is number && data.totalGuests >= 1 && data.totalGuests <= 1500
+        && data.totalAmountKsh is number && data.totalAmountKsh >= 0
+        && data.assignedGuides is list && data.assignedGuides.size() >= 1 && data.assignedGuides.size() <= 10
+        && data.assignedGuides[0] is string
+        && data.perGuideShareKsh is number && data.perGuideShareKsh >= 0
+        && data.status in ['booked', 'checked_in', 'completed', 'cancelled']
+        && data.paymentMethod in ['M-Pesa', 'Cash', 'Card', 'Bank Transfer', 'Pending']
+        && data.source in ['direct', 'ebike_combo', 'google_calendar']
+        && data.createdByUid is string && data.createdByUid.size() <= 128
+        && data.createdAt is timestamp
+        && data.updatedAt == request.time
+        && (!data.keys().hasAny(['clientPhone']) || (data.clientPhone is string && data.clientPhone.size() <= 40))
+        && (!data.keys().hasAny(['clientEmail']) || (data.clientEmail is string && data.clientEmail.size() <= 160))
+        && (!data.keys().hasAny(['linkedEbikeBookingId']) || (data.linkedEbikeBookingId is string && data.linkedEbikeBookingId.size() <= 128))
+        && (!data.keys().hasAny(['googleCalendarEventId']) || (data.googleCalendarEventId is string && data.googleCalendarEventId.size() <= 200))
+        && (!data.keys().hasAny(['googleCalendarId']) || (data.googleCalendarId is string && data.googleCalendarId.size() <= 200))
+        && (!data.keys().hasAny(['notes']) || (data.notes is string && data.notes.size() <= 400));
+    }
+
+    function isValidSensoryProduct(data, productId) {
+      return data.keys().hasAll([
+          'id', 'name', 'category', 'unitLabel', 'priceKsh',
+          'stockQty', 'lowStockThreshold', 'isActive',
+          'createdByUid', 'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'id', 'name', 'category', 'unitLabel', 'priceKsh',
+          'stockQty', 'lowStockThreshold', 'variants', 'variantStock',
+          'notes', 'isActive', 'lastRestockAt',
+          'createdByUid', 'createdAt', 'updatedAt'
+        ])
+        && data.id is string && data.id == productId && isValidId(data.id)
+        && data.name is string && data.name.size() >= 1 && data.name.size() <= 120
+        && data.category is string && data.category.size() >= 1 && data.category.size() <= 60
+        && data.unitLabel is string && data.unitLabel.size() >= 1 && data.unitLabel.size() <= 30
+        && data.priceKsh is number && data.priceKsh >= 0
+        && data.stockQty is number && data.stockQty >= 0
+        && data.lowStockThreshold is number && data.lowStockThreshold >= 0
+        && data.isActive is bool
+        && data.createdByUid is string && data.createdByUid.size() <= 128
+        && data.createdAt is timestamp
+        && data.updatedAt == request.time
+        && (!data.keys().hasAny(['variants']) || (data.variants is list && data.variants.size() <= 20 && (data.variants.size() == 0 || data.variants[0] is string)))
+        && (!data.keys().hasAny(['variantStock']) || data.variantStock is map)
+        && (!data.keys().hasAny(['notes']) || (data.notes is string && data.notes.size() <= 300))
+        && (!data.keys().hasAny(['lastRestockAt']) || data.lastRestockAt is number);
+    }
+
+    function isValidPosSale(data, saleId) {
+      return data.keys().hasAll([
+          'id', 'saleDate', 'items', 'totalAmountKsh',
+          'assignedGuides', 'perGuideShareKsh', 'paymentMethod',
+          'createdByUid', 'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'id', 'saleDate', 'customerName', 'items', 'totalAmountKsh',
+          'assignedGuides', 'perGuideShareKsh', 'paymentMethod', 'notes',
+          'createdByUid', 'createdAt', 'updatedAt'
+        ])
+        && data.id is string && data.id == saleId && isValidId(data.id)
+        && data.saleDate is string && data.saleDate.size() >= 8 && data.saleDate.size() <= 20
+        && data.items is list && data.items.size() >= 1 && data.items.size() <= 30
+        && data.items[0] is map
+        && data.totalAmountKsh is number && data.totalAmountKsh >= 0
+        && data.assignedGuides is list && data.assignedGuides.size() >= 1 && data.assignedGuides.size() <= 10
+        && data.assignedGuides[0] is string
+        && data.perGuideShareKsh is number && data.perGuideShareKsh >= 0
+        && data.paymentMethod in ['M-Pesa', 'Cash', 'Card', 'Bank Transfer']
+        && data.createdByUid is string && data.createdByUid.size() <= 128
+        && data.createdAt is timestamp
+        && data.updatedAt == request.time
+        && (!data.keys().hasAny(['customerName']) || (data.customerName is string && data.customerName.size() <= 120))
+        && (!data.keys().hasAny(['notes']) || (data.notes is string && data.notes.size() <= 300));
+    }
+
+    function isValidEbikeBooking(data, bookingId) {
+      return data.keys().hasAll([
+          'id', 'clientName', 'rideDate', 'startTime', 'endTime',
+          'packageId', 'packageName', 'ratePerPersonKsh', 'participantsCount',
+          'totalAmountKsh', 'includesSensoryGardenTour', 'assignedGuides',
+          'perGuideShareKsh', 'status', 'paymentMethod',
+          'createdByUid', 'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'id', 'clientName', 'clientPhone', 'clientEmail', 'rideDate',
+          'startTime', 'endTime', 'packageId', 'packageName', 'ratePerPersonKsh',
+          'participantsCount', 'totalAmountKsh', 'includesSensoryGardenTour',
+          'linkedSensoryBookingId', 'sensoryCrossLinkShareKsh',
+          'assignedGuides', 'perGuideShareKsh', 'status', 'paymentMethod',
+          'googleCalendarEventId', 'googleCalendarId', 'notes',
+          'createdByUid', 'createdAt', 'updatedAt'
+        ])
+        && data.id is string && data.id == bookingId && isValidId(data.id)
+        && data.clientName is string && data.clientName.size() >= 1 && data.clientName.size() <= 120
+        && data.rideDate is string && data.rideDate.size() >= 8 && data.rideDate.size() <= 20
+        && data.startTime is string && data.startTime.size() >= 4 && data.startTime.size() <= 10
+        && data.endTime is string && data.endTime.size() >= 4 && data.endTime.size() <= 10
+        && data.packageId in [
+          'in_farm_trail', 'tigoni_trail', 'in_farm_sensory_combo',
+          'couples_scenic_ride', 'friends_family_tier_1', 'friends_family_tier_2'
+        ]
+        && data.packageName is string && data.packageName.size() >= 1 && data.packageName.size() <= 120
+        && data.ratePerPersonKsh is number && data.ratePerPersonKsh >= 0
+        && data.participantsCount is number && data.participantsCount >= 1 && data.participantsCount <= 500
+        && data.totalAmountKsh is number && data.totalAmountKsh >= 0
+        && data.includesSensoryGardenTour is bool
+        && data.assignedGuides is list && data.assignedGuides.size() >= 1 && data.assignedGuides.size() <= 10
+        && data.assignedGuides[0] is string
+        && data.perGuideShareKsh is number && data.perGuideShareKsh >= 0
+        && data.status in ['booked', 'checked_in', 'completed', 'cancelled']
+        && data.paymentMethod in ['M-Pesa', 'Cash', 'Card', 'Bank Transfer', 'Pending']
+        && data.createdByUid is string && data.createdByUid.size() <= 128
+        && data.createdAt is timestamp
+        && data.updatedAt == request.time
+        && (!data.keys().hasAny(['clientPhone']) || (data.clientPhone is string && data.clientPhone.size() <= 40))
+        && (!data.keys().hasAny(['clientEmail']) || (data.clientEmail is string && data.clientEmail.size() <= 160))
+        && (!data.keys().hasAny(['linkedSensoryBookingId']) || (data.linkedSensoryBookingId is string && data.linkedSensoryBookingId.size() <= 128))
+        && (!data.keys().hasAny(['sensoryCrossLinkShareKsh']) || data.sensoryCrossLinkShareKsh is number)
+        && (!data.keys().hasAny(['googleCalendarEventId']) || (data.googleCalendarEventId is string && data.googleCalendarEventId.size() <= 200))
+        && (!data.keys().hasAny(['googleCalendarId']) || (data.googleCalendarId is string && data.googleCalendarId.size() <= 200))
+        && (!data.keys().hasAny(['notes']) || (data.notes is string && data.notes.size() <= 400));
     }
 
     // Startup connectivity verification probe
@@ -187,6 +332,10 @@ service cloud.firestore {
           'worksheets',
           'meterWorksheets',
           'appsScriptBridgeUrl',
+          'sensoryCalendarId',
+          'sensoryCalendarName',
+          'ebikeCalendarId',
+          'ebikeCalendarName',
           'updatedByUid',
           'updatedAt'
         ]);
@@ -201,7 +350,7 @@ service cloud.firestore {
       allow delete: if isAdmin();
     }
 
-    // Dynamic farm meter registry (custom onboarded meters & removed meter overrides)
+    // Dynamic farm meter registry
     match /meters/{meterId} {
       allow get: if isValidId(meterId);
       allow list: if resource.data.id is string && resource.data.name is string;
@@ -216,19 +365,147 @@ service cloud.firestore {
         && incoming().createdByUid == existing().createdByUid
         && incoming().createdAt == existing().createdAt
         && incoming().diff(existing()).affectedKeys().hasOnly([
-          'name',
-          'category',
-          'meterNumber',
-          'location',
-          'unit',
-          'schedule',
-          'notes',
-          'targetBaselineConsumption',
-          'isRemoved',
-          'isBuiltInOverride',
-          'updatedAt'
+          'name', 'category', 'meterNumber', 'location', 'unit', 'schedule',
+          'notes', 'targetBaselineConsumption', 'isRemoved', 'isBuiltInOverride', 'updatedAt'
         ]);
       allow delete: if isAdmin() && isValidId(meterId);
+    }
+
+    // Shared tour guide roster (non-PII operational roster)
+    match /guides/{guideId} {
+      allow get: if isValidId(guideId);
+      allow list: if resource.data.id is string && resource.data.name is string;
+      allow create: if isVerifiedUser()
+        && isValidId(guideId)
+        && isValidGuideDoc(incoming(), guideId)
+        && incoming().createdByUid == request.auth.uid
+        && incoming().createdAt == request.time;
+      allow update: if isVerifiedUser()
+        && isValidId(guideId)
+        && isValidGuideDoc(incoming(), guideId)
+        && incoming().createdByUid == existing().createdByUid
+        && incoming().createdAt == existing().createdAt
+        && (isAdmin() || existing().createdByUid == request.auth.uid)
+        && incoming().diff(existing()).affectedKeys().hasOnly([
+          'name', 'divisions', 'isActive', 'updatedAt'
+        ]);
+      allow delete: if isAdmin() && isValidId(guideId);
+    }
+
+    // Sensory Garden Kenya Client Bookings (PII protected per creator/admin)
+    match /sg_bookings/{bookingId} {
+      allow get: if isValidId(bookingId) && (isAdmin() || (isVerifiedUser() && existing().createdByUid == request.auth.uid));
+      allow list: if isAdmin() || (isVerifiedUser() && resource.data.createdByUid == request.auth.uid);
+      allow create: if isVerifiedUser()
+        && isValidId(bookingId)
+        && isValidSensoryBooking(incoming(), bookingId)
+        && incoming().createdByUid == request.auth.uid
+        && incoming().createdAt == request.time;
+      allow update: if isVerifiedUser()
+        && isValidId(bookingId)
+        && isValidSensoryBooking(incoming(), bookingId)
+        && incoming().createdByUid == existing().createdByUid
+        && incoming().createdAt == existing().createdAt
+        && (isAdmin() || existing().createdByUid == request.auth.uid)
+        && (
+          isAdmin()
+          || (
+            !(existing().status in ['completed', 'cancelled'])
+            && incoming().diff(existing()).affectedKeys().hasOnly([
+              'status', 'paymentMethod', 'assignedGuides', 'perGuideShareKsh',
+              'googleCalendarEventId', 'googleCalendarId', 'notes', 'updatedAt',
+              'visitDate', 'startTime', 'endTime', 'residencyStatus',
+              'adultsCount', 'teensCount', 'childrenCount', 'totalGuests', 'totalAmountKsh'
+            ])
+          )
+        );
+      allow delete: if isValidId(bookingId) && (isAdmin() || (isVerifiedUser() && existing().createdByUid == request.auth.uid));
+    }
+
+    // Sensory Garden Product Inventory (non-PII catalog + Tiered Stock Deduction)
+    match /sg_products/{productId} {
+      allow get: if isValidId(productId);
+      allow list: if resource.data.id is string && resource.data.name is string;
+      allow create: if isVerifiedUser()
+        && isValidId(productId)
+        && isValidSensoryProduct(incoming(), productId)
+        && incoming().createdByUid == request.auth.uid
+        && incoming().createdAt == request.time;
+      allow update: if isVerifiedUser()
+        && isValidId(productId)
+        && isValidSensoryProduct(incoming(), productId)
+        && incoming().createdByUid == existing().createdByUid
+        && incoming().createdAt == existing().createdAt
+        && (
+          // Tier 1: Admin or creator can update catalog metadata & pricing
+          (
+            (isAdmin() || existing().createdByUid == request.auth.uid)
+            && incoming().diff(existing()).affectedKeys().hasOnly([
+              'name', 'category', 'unitLabel', 'priceKsh', 'stockQty',
+              'lowStockThreshold', 'variants', 'variantStock', 'notes',
+              'isActive', 'lastRestockAt', 'updatedAt'
+            ])
+          )
+          ||
+          // Tier 2: Any verified staff member can deduct stock on POS sale or log restock
+          (
+            incoming().diff(existing()).affectedKeys().hasOnly([
+              'stockQty', 'variantStock', 'lastRestockAt', 'updatedAt'
+            ])
+          )
+        );
+      allow delete: if isAdmin() && isValidId(productId);
+    }
+
+    // Sensory Garden POS Sales (protected per creator/admin)
+    match /sg_pos_sales/{saleId} {
+      allow get: if isValidId(saleId) && (isAdmin() || (isVerifiedUser() && existing().createdByUid == request.auth.uid));
+      allow list: if isAdmin() || (isVerifiedUser() && resource.data.createdByUid == request.auth.uid);
+      allow create: if isVerifiedUser()
+        && isValidId(saleId)
+        && isValidPosSale(incoming(), saleId)
+        && incoming().createdByUid == request.auth.uid
+        && incoming().createdAt == request.time;
+      allow update: if isAdmin()
+        && isValidId(saleId)
+        && isValidPosSale(incoming(), saleId)
+        && incoming().createdByUid == existing().createdByUid
+        && incoming().createdAt == existing().createdAt
+        && incoming().diff(existing()).affectedKeys().hasOnly([
+          'customerName', 'assignedGuides', 'perGuideShareKsh', 'paymentMethod', 'notes', 'updatedAt'
+        ]);
+      allow delete: if isValidId(saleId) && (isAdmin() || (isVerifiedUser() && existing().createdByUid == request.auth.uid));
+    }
+
+    // Limuru E-Bikes Tigoni Bookings (PII protected per creator/admin)
+    match /ebike_bookings/{bookingId} {
+      allow get: if isValidId(bookingId) && (isAdmin() || (isVerifiedUser() && existing().createdByUid == request.auth.uid));
+      allow list: if isAdmin() || (isVerifiedUser() && resource.data.createdByUid == request.auth.uid);
+      allow create: if isVerifiedUser()
+        && isValidId(bookingId)
+        && isValidEbikeBooking(incoming(), bookingId)
+        && incoming().createdByUid == request.auth.uid
+        && incoming().createdAt == request.time;
+      allow update: if isVerifiedUser()
+        && isValidId(bookingId)
+        && isValidEbikeBooking(incoming(), bookingId)
+        && incoming().createdByUid == existing().createdByUid
+        && incoming().createdAt == existing().createdAt
+        && (isAdmin() || existing().createdByUid == request.auth.uid)
+        && (
+          isAdmin()
+          || (
+            !(existing().status in ['completed', 'cancelled'])
+            && incoming().diff(existing()).affectedKeys().hasOnly([
+              'status', 'paymentMethod', 'assignedGuides', 'perGuideShareKsh',
+              'googleCalendarEventId', 'googleCalendarId', 'notes', 'updatedAt',
+              'rideDate', 'startTime', 'endTime', 'packageId', 'packageName',
+              'ratePerPersonKsh', 'participantsCount', 'totalAmountKsh',
+              'includesSensoryGardenTour', 'linkedSensoryBookingId', 'sensoryCrossLinkShareKsh'
+            ])
+          )
+        );
+      allow delete: if isValidId(bookingId) && (isAdmin() || (isVerifiedUser() && existing().createdByUid == request.auth.uid));
     }
   }
 }

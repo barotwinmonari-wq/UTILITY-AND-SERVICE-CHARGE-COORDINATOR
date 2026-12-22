@@ -30,10 +30,14 @@ import {
   flushPendingSyncQueue,
 } from '../utils/googleSheetsSync';
 import {
+  triggerSingleStepGoogleLink,
   triggerGoogleSignIn,
+  triggerDirectGisSignIn,
   googleSignOut,
   setManualAccessToken,
   isRunningInIframe,
+  isGisLoaded,
+  getFullBrowserTabUrl,
   OAUTH_CONFIG_INFO,
 } from '../utils/googleAuth';
 import {
@@ -224,12 +228,12 @@ export const GoogleSheetsSettings: React.FC<GoogleSheetsSettingsProps> = ({
     }
   }, [accessToken, config.spreadsheetId]);
 
-  // Handle Google Login with Synchronous Click Trigger (Firebase Auth)
-  const handleLogin = () => {
+  // Handle Single-Step Google Account Link
+  const handleLogin = (forceConsent = false) => {
     setIsLoggingIn(true);
     setLoginError(null);
     setLoginErrorCode(null);
-    triggerGoogleSignIn(
+    triggerSingleStepGoogleLink(
       async (user, token) => {
         setIsLoggingIn(false);
         setVerifyError(null);
@@ -237,8 +241,8 @@ export const GoogleSheetsSettings: React.FC<GoogleSheetsSettingsProps> = ({
         await onAuthSuccess(user, token);
         setVerifySuccess(
           isCurrentAuthOwner(user)
-            ? 'Connected & saved globally. Other users will automatically load this linked Google account.'
-            : 'Connected to Google Account with Google Sheets permission'
+            ? 'Google account linked globally across all devices & staff logins.'
+            : 'Google account linked with Google Sheets access.'
         );
         if (config.spreadsheetId) {
           handleVerifySpreadsheet(config.spreadsheetId, false, token);
@@ -251,6 +255,38 @@ export const GoogleSheetsSettings: React.FC<GoogleSheetsSettingsProps> = ({
         console.error(err);
         setLoginErrorCode(err.code || null);
         setLoginError(err.message || 'Failed to authenticate with Google');
+      },
+      forceConsent
+    );
+  };
+
+  // Handle Direct GIS OAuth Popup (bypasses Firebase cross-origin iframe cookie handshake)
+  const handleDirectGisLogin = () => {
+    setIsLoggingIn(true);
+    setLoginError(null);
+    setLoginErrorCode(null);
+    triggerDirectGisSignIn(
+      async (user, token) => {
+        setIsLoggingIn(false);
+        setVerifyError(null);
+        setPushError(null);
+        await onAuthSuccess(user, token);
+        setVerifySuccess(
+          isCurrentAuthOwner(user)
+            ? 'Connected via Direct Google OAuth & saved globally across sessions.'
+            : 'Connected to Google Account with Google Sheets permission'
+        );
+        if (config.spreadsheetId) {
+          handleVerifySpreadsheet(config.spreadsheetId, false, token);
+        } else if (parseSpreadsheetId(sheetInput)) {
+          handleVerifySpreadsheet(sheetInput, true, token);
+        }
+      },
+      (err) => {
+        setIsLoggingIn(false);
+        console.error(err);
+        setLoginErrorCode(err.code || null);
+        setLoginError(err.message || 'Direct Google OAuth could not be completed');
       }
     );
   };
@@ -606,7 +642,7 @@ export const GoogleSheetsSettings: React.FC<GoogleSheetsSettingsProps> = ({
         {/* Global Connection Status Pill & Dedicated Window Link */}
         <div className="flex flex-wrap items-center gap-2.5">
           <a
-            href={typeof window !== 'undefined' ? window.location.href : '#'}
+            href={getFullBrowserTabUrl('google_sheets')}
             target="_blank"
             rel="noopener noreferrer"
             className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-slate-100 hover:bg-slate-200 dark:bg-slate-800 dark:hover:bg-slate-700 text-slate-700 dark:text-slate-200 text-xs font-semibold border border-slate-200 dark:border-slate-700 transition-colors"
@@ -692,7 +728,7 @@ export const GoogleSheetsSettings: React.FC<GoogleSheetsSettingsProps> = ({
                   <div className="flex flex-wrap items-center gap-1.5 shrink-0">
                     <button
                       type="button"
-                      onClick={handleLogin}
+                      onClick={() => handleLogin(false)}
                       disabled={isLoggingIn}
                       className="px-2.5 py-1.5 text-xs font-semibold text-emerald-700 dark:text-emerald-300 hover:bg-emerald-50 dark:hover:bg-emerald-950/60 rounded-lg border border-emerald-200 dark:border-emerald-800 transition-colors flex items-center gap-1 disabled:opacity-50"
                       title={
@@ -741,44 +777,53 @@ export const GoogleSheetsSettings: React.FC<GoogleSheetsSettingsProps> = ({
             ) : (
               <div className="mt-5 space-y-3">
                 <GoogleSignInButton
-                  onClick={handleLogin}
+                  onClick={() => handleLogin(false)}
                   isLoading={isLoggingIn}
                   className="w-full"
-                  label="Connect Google Account"
+                  label="Link Google Account (1-Step)"
                 />
 
-                {isRunningInIframe() && (
-                  <a
-                    href={typeof window !== 'undefined' ? window.location.href : '#'}
-                    target="_blank"
-                    rel="noopener noreferrer"
-                    className="w-full inline-flex items-center justify-center gap-2 px-3 py-2 rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50 hover:bg-slate-100 dark:bg-slate-800/70 dark:hover:bg-slate-800 text-slate-700 dark:text-slate-300 text-xs font-semibold transition-colors"
-                  >
-                    <ExternalLink className="w-3.5 h-3.5 text-emerald-600 dark:text-emerald-400" />
-                    <span>Open App in Full Browser Tab to Sign In</span>
-                  </a>
-                )}
-
-                {/* Collapsible Manual Token Input */}
-                <div className="pt-1">
+                <div className="flex flex-wrap items-center justify-between gap-2 pt-0.5 text-[11px]">
                   <button
                     type="button"
                     onClick={() => setShowManualToken(!showManualToken)}
-                    className="text-[11px] text-slate-500 hover:text-emerald-600 dark:hover:text-emerald-400 flex items-center gap-1 transition-colors font-medium"
+                    className="text-slate-500 hover:text-emerald-600 dark:hover:text-emerald-400 flex items-center gap-1 transition-colors font-medium"
                   >
                     <KeyRound className="w-3 h-3" />
                     <span>
                       {showManualToken
-                        ? 'Hide manual access token'
-                        : 'Alternative: Paste Google Access Token'}
+                        ? 'Hide access token'
+                        : 'Paste Access Token'}
                     </span>
                   </button>
 
-                  {showManualToken && (
+                  {isRunningInIframe() && (
+                    <a
+                      href={getFullBrowserTabUrl('google_sheets')}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      className="text-emerald-700 dark:text-emerald-400 hover:underline inline-flex items-center gap-1 font-medium"
+                    >
+                      <ExternalLink className="w-3 h-3" />
+                      <span>Open in Full Browser Tab</span>
+                    </a>
+                  )}
+                </div>
+
+                {showManualToken && (
                     <div className="mt-2.5 p-3 rounded-lg bg-slate-50 dark:bg-slate-800/80 border border-slate-200 dark:border-slate-700 space-y-2">
-                      <div className="text-[11px] text-slate-600 dark:text-slate-300">
-                        Paste a valid Google OAuth Access Token (e.g. from Google OAuth Playground or gcloud):
+                      <div className="text-[11px] text-slate-600 dark:text-slate-300 leading-relaxed">
+                        Paste a Google OAuth Access Token with Google Sheets permission, or generate one in Google OAuth Playground:
                       </div>
+                      <a
+                        href="https://developers.google.com/oauthplayground/?scope=https://www.googleapis.com/auth/spreadsheets%20https://www.googleapis.com/auth/userinfo.email%20https://www.googleapis.com/auth/userinfo.profile"
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        className="inline-flex items-center gap-1.5 text-[11px] font-semibold text-emerald-700 dark:text-emerald-400 hover:underline"
+                      >
+                        <ExternalLink className="w-3 h-3" />
+                        <span>Open Google OAuth Playground (Sheets Scope Pre-selected)</span>
+                      </a>
                       <div className="flex gap-2">
                         <input
                           type="password"
@@ -798,7 +843,6 @@ export const GoogleSheetsSettings: React.FC<GoogleSheetsSettingsProps> = ({
                       </div>
                     </div>
                   )}
-                </div>
               </div>
             )}
 
@@ -855,7 +899,7 @@ export const GoogleSheetsSettings: React.FC<GoogleSheetsSettingsProps> = ({
                 <div className="pt-1 flex flex-col gap-2">
                   <button
                     type="button"
-                    onClick={handleLogin}
+                    onClick={() => handleLogin(isInsufficientScopes)}
                     disabled={isLoggingIn}
                     className="w-full inline-flex items-center justify-center gap-1.5 px-3 py-2 text-xs font-bold text-white bg-emerald-600 hover:bg-emerald-700 rounded-lg shadow-xs transition-colors disabled:opacity-60"
                   >
@@ -863,9 +907,44 @@ export const GoogleSheetsSettings: React.FC<GoogleSheetsSettingsProps> = ({
                     <span>
                       {isInsufficientScopes
                         ? 'Grant Google Sheets Permission'
-                        : 'Retry Connect Google Account'}
+                        : 'Retry Link Google Account'}
                     </span>
                   </button>
+
+                  {isRunningInIframe() && isGisLoaded() && (
+                    <button
+                      type="button"
+                      onClick={() =>
+                        triggerGoogleSignIn(
+                          async (user, token) => {
+                            setIsLoggingIn(false);
+                            await onAuthSuccess(user, token);
+                          },
+                          (err) => {
+                            setIsLoggingIn(false);
+                            setLoginErrorCode(err.code || null);
+                            setLoginError(err.message || 'Sign-in failed');
+                          },
+                          false
+                        )
+                      }
+                      disabled={isLoggingIn}
+                      className="w-full inline-flex items-center justify-center gap-1.5 px-3 py-1.5 text-xs font-semibold text-amber-950 dark:text-amber-100 bg-white dark:bg-slate-800 hover:bg-amber-100/60 dark:hover:bg-slate-700 rounded-lg border border-amber-300 dark:border-amber-700 transition-colors disabled:opacity-60"
+                    >
+                      <span>Try Alternate Firebase Popup</span>
+                    </button>
+                  )}
+
+                  {!isRunningInIframe() && isGisLoaded() && (
+                    <button
+                      type="button"
+                      onClick={handleDirectGisLogin}
+                      disabled={isLoggingIn}
+                      className="w-full inline-flex items-center justify-center gap-1.5 px-3 py-1.5 text-xs font-semibold text-amber-950 dark:text-amber-100 bg-white dark:bg-slate-800 hover:bg-amber-100/60 dark:hover:bg-slate-700 rounded-lg border border-amber-300 dark:border-amber-700 transition-colors disabled:opacity-60"
+                    >
+                      <span>Try Direct Google OAuth</span>
+                    </button>
+                  )}
 
                   {isFirebaseUnauthorizedDomain ? (
                     <a
@@ -879,13 +958,13 @@ export const GoogleSheetsSettings: React.FC<GoogleSheetsSettingsProps> = ({
                     </a>
                   ) : (
                     <a
-                      href={typeof window !== 'undefined' ? window.location.href : '#'}
+                      href={getFullBrowserTabUrl('google_sheets')}
                       target="_blank"
                       rel="noopener noreferrer"
                       className="w-full inline-flex items-center justify-center gap-1.5 px-3 py-1.5 text-xs font-semibold text-amber-900 dark:text-amber-100 bg-amber-100/80 hover:bg-amber-200/80 dark:bg-amber-900/50 dark:hover:bg-amber-900 rounded-lg border border-amber-300 dark:border-amber-700 transition-colors"
                     >
                       <ExternalLink className="w-3.5 h-3.5" />
-                      <span>Open App in Full Browser Tab to Sign In</span>
+                      <span>Open App in Full Browser Tab to Link</span>
                     </a>
                   )}
                 </div>
@@ -1039,7 +1118,7 @@ export const GoogleSheetsSettings: React.FC<GoogleSheetsSettingsProps> = ({
                       <div className="flex flex-wrap gap-2 pt-0.5">
                         <button
                           type="button"
-                          onClick={handleLogin}
+                          onClick={() => handleLogin(true)}
                           disabled={isLoggingIn}
                           className="px-3 py-1.5 text-xs font-bold text-white bg-emerald-600 hover:bg-emerald-700 rounded-lg transition-colors inline-flex items-center gap-1.5 disabled:opacity-60"
                         >
@@ -1517,7 +1596,7 @@ export const GoogleSheetsSettings: React.FC<GoogleSheetsSettingsProps> = ({
               </div>
               <button
                 type="button"
-                onClick={handleLogin}
+                onClick={() => handleLogin(false)}
                 disabled={isLoggingIn}
                 className="px-2.5 py-1 text-[11px] font-bold text-emerald-700 dark:text-emerald-300 bg-emerald-50 dark:bg-emerald-950/60 hover:bg-emerald-100 rounded-md border border-emerald-200 dark:border-emerald-800"
               >
@@ -1792,7 +1871,7 @@ export const GoogleSheetsSettings: React.FC<GoogleSheetsSettingsProps> = ({
                 {isPushInsufficientScopes && (
                   <button
                     type="button"
-                    onClick={handleLogin}
+                    onClick={() => handleLogin(true)}
                     disabled={isLoggingIn}
                     className="px-3 py-1 text-xs font-bold text-white bg-emerald-600 hover:bg-emerald-700 rounded-lg transition-colors inline-flex items-center gap-1 disabled:opacity-60"
                   >

@@ -161,7 +161,9 @@ service cloud.firestore {
         && data.keys().hasOnly([
           'id', 'clientName', 'clientPhone', 'clientEmail', 'visitDate',
           'startTime', 'endTime', 'residencyStatus', 'adultsCount', 'teensCount',
-          'childrenCount', 'totalGuests', 'totalAmountKsh', 'assignedGuides',
+          'childrenCount', 'residentAdultsCount', 'residentTeensCount',
+          'residentChildrenCount', 'nonResidentAdultsCount', 'nonResidentTeensCount',
+          'nonResidentChildrenCount', 'totalGuests', 'totalAmountKsh', 'assignedGuides',
           'perGuideShareKsh', 'status', 'paymentMethod', 'source',
           'linkedEbikeBookingId', 'googleCalendarEventId', 'googleCalendarId',
           'notes', 'createdByUid', 'createdAt', 'updatedAt'
@@ -171,10 +173,16 @@ service cloud.firestore {
         && data.visitDate is string && data.visitDate.size() >= 8 && data.visitDate.size() <= 20
         && data.startTime is string && data.startTime.size() >= 4 && data.startTime.size() <= 10
         && data.endTime is string && data.endTime.size() >= 4 && data.endTime.size() <= 10
-        && data.residencyStatus in ['resident', 'non_resident']
+        && data.residencyStatus in ['resident', 'non_resident', 'mixed']
         && data.adultsCount is number && data.adultsCount >= 0 && data.adultsCount <= 500
         && data.teensCount is number && data.teensCount >= 0 && data.teensCount <= 500
         && data.childrenCount is number && data.childrenCount >= 0 && data.childrenCount <= 500
+        && (!data.keys().hasAny(['residentAdultsCount']) || (data.residentAdultsCount is number && data.residentAdultsCount >= 0 && data.residentAdultsCount <= 500))
+        && (!data.keys().hasAny(['residentTeensCount']) || (data.residentTeensCount is number && data.residentTeensCount >= 0 && data.residentTeensCount <= 500))
+        && (!data.keys().hasAny(['residentChildrenCount']) || (data.residentChildrenCount is number && data.residentChildrenCount >= 0 && data.residentChildrenCount <= 500))
+        && (!data.keys().hasAny(['nonResidentAdultsCount']) || (data.nonResidentAdultsCount is number && data.nonResidentAdultsCount >= 0 && data.nonResidentAdultsCount <= 500))
+        && (!data.keys().hasAny(['nonResidentTeensCount']) || (data.nonResidentTeensCount is number && data.nonResidentTeensCount >= 0 && data.nonResidentTeensCount <= 500))
+        && (!data.keys().hasAny(['nonResidentChildrenCount']) || (data.nonResidentChildrenCount is number && data.nonResidentChildrenCount >= 0 && data.nonResidentChildrenCount <= 500))
         && data.totalGuests is number && data.totalGuests >= 1 && data.totalGuests <= 1500
         && data.totalAmountKsh is number && data.totalAmountKsh >= 0
         && data.assignedGuides is list && data.assignedGuides.size() >= 1 && data.assignedGuides.size() <= 10
@@ -415,7 +423,10 @@ service cloud.firestore {
               'status', 'paymentMethod', 'assignedGuides', 'perGuideShareKsh',
               'googleCalendarEventId', 'googleCalendarId', 'notes', 'updatedAt',
               'visitDate', 'startTime', 'endTime', 'residencyStatus',
-              'adultsCount', 'teensCount', 'childrenCount', 'totalGuests', 'totalAmountKsh'
+              'adultsCount', 'teensCount', 'childrenCount',
+              'residentAdultsCount', 'residentTeensCount', 'residentChildrenCount',
+              'nonResidentAdultsCount', 'nonResidentTeensCount', 'nonResidentChildrenCount',
+              'totalGuests', 'totalAmountKsh'
             ])
           )
         );

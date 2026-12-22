@@ -562,15 +562,34 @@ export default function App() {
   };
 
   const handleSaveSensoryBooking = async (booking: SensoryGardenBooking) => {
-    const updated = await upsertSensoryBooking(booking);
-    setSensoryBookings(updated);
-    showToast(`Saved Sensory Garden booking for ${booking.clientName}`);
+    setSensoryBookings((prev) =>
+      sortSensoryBookingsList([
+        booking,
+        ...prev.filter((item) => item.id !== booking.id),
+      ])
+    );
+    try {
+      const updated = await upsertSensoryBooking(booking);
+      setSensoryBookings(sortSensoryBookingsList(updated));
+      showToast(`Saved Sensory Garden booking for ${booking.clientName}`);
+    } catch (err) {
+      console.warn('Sensory Garden booking cloud sync warning:', err);
+      showToast(
+        `Saved ${booking.clientName} on this device (cloud sync will retry when online).`
+      );
+    }
   };
 
   const handleDeleteSensoryBooking = async (id: string) => {
-    const updated = await removeSensoryBooking(id);
-    setSensoryBookings(updated);
-    showToast('Sensory Garden booking removed');
+    setSensoryBookings((prev) => prev.filter((item) => item.id !== id));
+    try {
+      const updated = await removeSensoryBooking(id);
+      setSensoryBookings(sortSensoryBookingsList(updated));
+      showToast('Sensory Garden booking removed');
+    } catch (err) {
+      console.warn('Sensory Garden booking cloud delete warning:', err);
+      showToast('Removed locally (cloud sync pending).');
+    }
   };
 
   const handleCompletePosSale = async (

@@ -241,6 +241,7 @@ export type BusinessDivision =
   | 'combined_analytics';
 
 export type ResidencyStatus = 'resident' | 'non_resident';
+export type BookingResidencyType = ResidencyStatus | 'mixed';
 
 export type BookingStatus = 'booked' | 'checked_in' | 'completed' | 'cancelled';
 
@@ -268,10 +269,16 @@ export interface SensoryGardenBooking {
   visitDate: string; // YYYY-MM-DD
   startTime: string; // HH:mm
   endTime: string; // HH:mm
-  residencyStatus: ResidencyStatus;
+  residencyStatus: BookingResidencyType;
   adultsCount: number;
   teensCount: number;
   childrenCount: number;
+  residentAdultsCount?: number;
+  residentTeensCount?: number;
+  residentChildrenCount?: number;
+  nonResidentAdultsCount?: number;
+  nonResidentTeensCount?: number;
+  nonResidentChildrenCount?: number;
   totalGuests: number;
   totalAmountKsh: number;
   assignedGuides: string[]; // guide names

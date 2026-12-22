@@ -2,12 +2,12 @@ import React, { useMemo, useState } from 'react';
 import sensoryHeroImg from '../assets/images/sensory_garden_kenya_1797597940780.jpg';
 import {
   AppUser,
+  BookingResidencyType,
   BookingStatus,
   EbikeBooking,
   ExperiencePaymentMethod,
   GoogleCalendarEvent,
   GuideProfile,
-  ResidencyStatus,
   SensoryGardenBooking,
   SensoryPosSale,
   SensoryProduct,
@@ -15,9 +15,10 @@ import {
 import { SENSORY_GARDEN_RATES } from '../data/experiencesCatalog';
 import {
   calculatePerGuideShare,
-  calculateSensoryTourFee,
+  calculateSensoryGroupFee,
   computeGuidePerformance,
   formatKsh,
+  formatSensoryResidencySummary,
   getAvailableSunFriWeeks,
   getSundayToFridayWeekInfo,
 } from '../utils/experiencesLogic';
@@ -96,11 +97,14 @@ export const SensoryGardenDashboard: React.FC<SensoryGardenDashboardProps> = ({
   );
   const [startTime, setStartTime] = useState('10:00');
   const [endTime, setEndTime] = useState('12:00');
-  const [residencyStatus, setResidencyStatus] =
-    useState<ResidencyStatus>('resident');
-  const [adultsCount, setAdultsCount] = useState<number>(2);
-  const [teensCount, setTeensCount] = useState<number>(0);
-  const [childrenCount, setChildrenCount] = useState<number>(0);
+  const [residencyMode, setResidencyMode] =
+    useState<BookingResidencyType>('resident');
+  const [residentAdults, setResidentAdults] = useState<number>(2);
+  const [residentTeens, setResidentTeens] = useState<number>(0);
+  const [residentChildren, setResidentChildren] = useState<number>(0);
+  const [nonResidentAdults, setNonResidentAdults] = useState<number>(0);
+  const [nonResidentTeens, setNonResidentTeens] = useState<number>(0);
+  const [nonResidentChildren, setNonResidentChildren] = useState<number>(0);
   const [assignedGuides, setAssignedGuides] = useState<string[]>(['Mirundia']);
   const [status, setStatus] = useState<BookingStatus>('checked_in');
   const [paymentMethod, setPaymentMethod] =
@@ -128,13 +132,41 @@ export const SensoryGardenDashboard: React.FC<SensoryGardenDashboardProps> = ({
 
   const feeCalculation = useMemo(
     () =>
-      calculateSensoryTourFee(
-        residencyStatus,
-        adultsCount,
-        teensCount,
-        childrenCount
-      ),
-    [residencyStatus, adultsCount, teensCount, childrenCount]
+      calculateSensoryGroupFee({
+        mode: residencyMode,
+        residentAdults,
+        residentTeens,
+        residentChildren,
+        nonResidentAdults,
+        nonResidentTeens,
+        nonResidentChildren,
+      }),
+    [
+      residencyMode,
+      residentAdults,
+      residentTeens,
+      residentChildren,
+      nonResidentAdults,
+      nonResidentTeens,
+      nonResidentChildren,
+    ]
+  );
+
+  const liveResidencySummary = useMemo(
+    () =>
+      formatSensoryResidencySummary({
+        residencyStatus: feeCalculation.effectiveResidencyStatus,
+        adultsCount: feeCalculation.totalAdults,
+        teensCount: feeCalculation.totalTeens,
+        childrenCount: feeCalculation.totalChildren,
+        residentAdultsCount: feeCalculation.res.adults,
+        residentTeensCount: feeCalculation.res.teens,
+        residentChildrenCount: feeCalculation.res.children,
+        nonResidentAdultsCount: feeCalculation.nonRes.adults,
+        nonResidentTeensCount: feeCalculation.nonRes.teens,
+        nonResidentChildrenCount: feeCalculation.nonRes.children,
+      }),
+    [feeCalculation]
   );
 
   const sensoryGuides = useMemo(
@@ -226,7 +258,7 @@ export const SensoryGardenDashboard: React.FC<SensoryGardenDashboardProps> = ({
             startTime,
             endTime,
             attendeeEmail: clientEmail.trim() || undefined,
-            description: `Residency: ${feeCalculation.rates.label}\nGuests: ${adultsCount}A / ${teensCount}T / ${childrenCount}C\nTotal: ${formatKsh(feeCalculation.totalAmountKsh)}\nGuides: ${assignedGuides.join(', ')}\n${notes.trim()}`,
+            description: `Residency: ${liveResidencySummary.label}\nGuests: ${liveResidencySummary.detail}\nTotal: ${formatKsh(feeCalculation.totalAmountKsh)}\nGuides: ${assignedGuides.join(', ')}\n${notes.trim()}`,
           });
           gcalEventId = created.id;
           gcalId = targetCal;
@@ -245,10 +277,16 @@ export const SensoryGardenDashboard: React.FC<SensoryGardenDashboardProps> = ({
         visitDate,
         startTime,
         endTime,
-        residencyStatus,
-        adultsCount: feeCalculation.adults,
-        teensCount: feeCalculation.teens,
-        childrenCount: feeCalculation.children,
+        residencyStatus: feeCalculation.effectiveResidencyStatus,
+        adultsCount: feeCalculation.totalAdults,
+        teensCount: feeCalculation.totalTeens,
+        childrenCount: feeCalculation.totalChildren,
+        residentAdultsCount: feeCalculation.res.adults,
+        residentTeensCount: feeCalculation.res.teens,
+        residentChildrenCount: feeCalculation.res.children,
+        nonResidentAdultsCount: feeCalculation.nonRes.adults,
+        nonResidentTeensCount: feeCalculation.nonRes.teens,
+        nonResidentChildrenCount: feeCalculation.nonRes.children,
         totalGuests: feeCalculation.totalGuests,
         totalAmountKsh: feeCalculation.totalAmountKsh,
         assignedGuides,
@@ -452,76 +490,253 @@ export const SensoryGardenDashboard: React.FC<SensoryGardenDashboardProps> = ({
               {/* Residency Selector */}
               <div>
                 <label className="block text-xs font-medium text-slate-700 dark:text-slate-300 mb-1">
-                  Residency Rate Tier
+                  Booking Type / Residency Tier
                 </label>
-                <div className="grid grid-cols-2 gap-2">
-                  {(['resident', 'non_resident'] as ResidencyStatus[]).map(
-                    (tier) => {
-                      const info = SENSORY_GARDEN_RATES[tier];
-                      const active = residencyStatus === tier;
-                      return (
-                        <button
-                          key={tier}
-                          type="button"
-                          onClick={() => setResidencyStatus(tier)}
-                          className={`p-2.5 rounded-lg border text-left transition-colors cursor-pointer ${
-                            active
-                              ? 'bg-emerald-50 dark:bg-emerald-950/60 border-emerald-600 text-emerald-900 dark:text-emerald-200'
-                              : 'bg-white dark:bg-slate-800 border-slate-200 dark:border-slate-700 text-slate-700 dark:text-slate-300'
-                          }`}
-                        >
-                          <p className="text-xs font-semibold">{info.label}</p>
-                          <p className="text-[11px] opacity-80 font-mono tabular-nums mt-0.5">
-                            A: {info.adult.toLocaleString()} · T:{' '}
-                            {info.teen.toLocaleString()} · C:{' '}
-                            {info.child.toLocaleString()}
-                          </p>
-                        </button>
-                      );
-                    }
-                  )}
+                <div className="grid grid-cols-3 gap-2">
+                  {(
+                    [
+                      {
+                        key: 'resident',
+                        title: 'Resident',
+                        subtitle: `${SENSORY_GARDEN_RATES.resident.adult.toLocaleString()} / ${SENSORY_GARDEN_RATES.resident.teen.toLocaleString()} / ${SENSORY_GARDEN_RATES.resident.child.toLocaleString()}`,
+                      },
+                      {
+                        key: 'non_resident',
+                        title: 'Non-Resident',
+                        subtitle: `${SENSORY_GARDEN_RATES.non_resident.adult.toLocaleString()} / ${SENSORY_GARDEN_RATES.non_resident.teen.toLocaleString()} / ${SENSORY_GARDEN_RATES.non_resident.child.toLocaleString()}`,
+                      },
+                      {
+                        key: 'mixed',
+                        title: 'Mixed Group',
+                        subtitle: 'Res + Non-Res',
+                      },
+                    ] as Array<{
+                      key: BookingResidencyType;
+                      title: string;
+                      subtitle: string;
+                    }>
+                  ).map((opt) => {
+                    const active = residencyMode === opt.key;
+                    return (
+                      <button
+                        key={opt.key}
+                        type="button"
+                        onClick={() => setResidencyMode(opt.key)}
+                        className={`p-2 rounded-lg border text-left transition-colors cursor-pointer ${
+                          active
+                            ? 'bg-emerald-50 dark:bg-emerald-950/60 border-emerald-600 text-emerald-900 dark:text-emerald-200'
+                            : 'bg-white dark:bg-slate-800 border-slate-200 dark:border-slate-700 text-slate-700 dark:text-slate-300'
+                        }`}
+                      >
+                        <p className="text-xs font-semibold leading-tight">
+                          {opt.title}
+                        </p>
+                        <p className="text-[10px] opacity-80 font-mono tabular-nums mt-0.5 leading-tight">
+                          {opt.subtitle}
+                        </p>
+                      </button>
+                    );
+                  })}
                 </div>
               </div>
 
               {/* Age Group Counts */}
-              <div className="grid grid-cols-3 gap-2.5">
-                <div>
-                  <label className="block text-xs font-medium text-slate-700 dark:text-slate-300 mb-1">
-                    Adults ({formatKsh(feeCalculation.rates.adult)})
-                  </label>
-                  <input
-                    type="number"
-                    min={0}
-                    value={adultsCount}
-                    onChange={(e) => setAdultsCount(Number(e.target.value))}
-                    className="w-full px-3 py-2 text-xs font-mono tabular-nums bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-lg"
-                  />
+              {residencyMode === 'mixed' ? (
+                <div className="space-y-2.5">
+                  <div className="p-3 rounded-lg border border-emerald-200/80 dark:border-emerald-900/60 bg-emerald-50/40 dark:bg-emerald-950/20 space-y-2">
+                    <div className="flex items-center justify-between">
+                      <span className="text-xs font-semibold text-emerald-900 dark:text-emerald-200">
+                        Residents ({feeCalculation.res.totalGuests} guest
+                        {feeCalculation.res.totalGuests === 1 ? '' : 's'})
+                      </span>
+                      <span className="text-[11px] font-mono tabular-nums font-semibold text-emerald-700 dark:text-emerald-400">
+                        {formatKsh(feeCalculation.res.totalAmountKsh)}
+                      </span>
+                    </div>
+                    <div className="grid grid-cols-3 gap-2">
+                      <div>
+                        <label className="block text-[11px] font-medium text-slate-600 dark:text-slate-300 mb-1">
+                          Adults ({SENSORY_GARDEN_RATES.resident.adult.toLocaleString()})
+                        </label>
+                        <input
+                          type="number"
+                          min={0}
+                          max={500}
+                          value={residentAdults}
+                          onChange={(e) =>
+                            setResidentAdults(Math.max(0, Number(e.target.value) || 0))
+                          }
+                          className="w-full px-2.5 py-1.5 text-xs font-mono tabular-nums bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-lg"
+                        />
+                      </div>
+                      <div>
+                        <label className="block text-[11px] font-medium text-slate-600 dark:text-slate-300 mb-1">
+                          Teens ({SENSORY_GARDEN_RATES.resident.teen.toLocaleString()})
+                        </label>
+                        <input
+                          type="number"
+                          min={0}
+                          max={500}
+                          value={residentTeens}
+                          onChange={(e) =>
+                            setResidentTeens(Math.max(0, Number(e.target.value) || 0))
+                          }
+                          className="w-full px-2.5 py-1.5 text-xs font-mono tabular-nums bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-lg"
+                        />
+                      </div>
+                      <div>
+                        <label className="block text-[11px] font-medium text-slate-600 dark:text-slate-300 mb-1">
+                          Children ({SENSORY_GARDEN_RATES.resident.child.toLocaleString()})
+                        </label>
+                        <input
+                          type="number"
+                          min={0}
+                          max={500}
+                          value={residentChildren}
+                          onChange={(e) =>
+                            setResidentChildren(Math.max(0, Number(e.target.value) || 0))
+                          }
+                          className="w-full px-2.5 py-1.5 text-xs font-mono tabular-nums bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-lg"
+                        />
+                      </div>
+                    </div>
+                  </div>
+
+                  <div className="p-3 rounded-lg border border-sky-200/80 dark:border-sky-900/60 bg-sky-50/40 dark:bg-sky-950/20 space-y-2">
+                    <div className="flex items-center justify-between">
+                      <span className="text-xs font-semibold text-sky-900 dark:text-sky-200">
+                        Non-Residents ({feeCalculation.nonRes.totalGuests} guest
+                        {feeCalculation.nonRes.totalGuests === 1 ? '' : 's'})
+                      </span>
+                      <span className="text-[11px] font-mono tabular-nums font-semibold text-sky-700 dark:text-sky-400">
+                        {formatKsh(feeCalculation.nonRes.totalAmountKsh)}
+                      </span>
+                    </div>
+                    <div className="grid grid-cols-3 gap-2">
+                      <div>
+                        <label className="block text-[11px] font-medium text-slate-600 dark:text-slate-300 mb-1">
+                          Adults ({SENSORY_GARDEN_RATES.non_resident.adult.toLocaleString()})
+                        </label>
+                        <input
+                          type="number"
+                          min={0}
+                          max={500}
+                          value={nonResidentAdults}
+                          onChange={(e) =>
+                            setNonResidentAdults(Math.max(0, Number(e.target.value) || 0))
+                          }
+                          className="w-full px-2.5 py-1.5 text-xs font-mono tabular-nums bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-lg"
+                        />
+                      </div>
+                      <div>
+                        <label className="block text-[11px] font-medium text-slate-600 dark:text-slate-300 mb-1">
+                          Teens ({SENSORY_GARDEN_RATES.non_resident.teen.toLocaleString()})
+                        </label>
+                        <input
+                          type="number"
+                          min={0}
+                          max={500}
+                          value={nonResidentTeens}
+                          onChange={(e) =>
+                            setNonResidentTeens(Math.max(0, Number(e.target.value) || 0))
+                          }
+                          className="w-full px-2.5 py-1.5 text-xs font-mono tabular-nums bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-lg"
+                        />
+                      </div>
+                      <div>
+                        <label className="block text-[11px] font-medium text-slate-600 dark:text-slate-300 mb-1">
+                          Children ({SENSORY_GARDEN_RATES.non_resident.child.toLocaleString()})
+                        </label>
+                        <input
+                          type="number"
+                          min={0}
+                          max={500}
+                          value={nonResidentChildren}
+                          onChange={(e) =>
+                            setNonResidentChildren(Math.max(0, Number(e.target.value) || 0))
+                          }
+                          className="w-full px-2.5 py-1.5 text-xs font-mono tabular-nums bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-lg"
+                        />
+                      </div>
+                    </div>
+                  </div>
                 </div>
-                <div>
-                  <label className="block text-xs font-medium text-slate-700 dark:text-slate-300 mb-1">
-                    Teens ({formatKsh(feeCalculation.rates.teen)})
-                  </label>
-                  <input
-                    type="number"
-                    min={0}
-                    value={teensCount}
-                    onChange={(e) => setTeensCount(Number(e.target.value))}
-                    className="w-full px-3 py-2 text-xs font-mono tabular-nums bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-lg"
-                  />
+              ) : (
+                <div className="grid grid-cols-3 gap-2.5">
+                  <div>
+                    <label className="block text-xs font-medium text-slate-700 dark:text-slate-300 mb-1">
+                      Adults ({formatKsh(SENSORY_GARDEN_RATES[residencyMode].adult)})
+                    </label>
+                    <input
+                      type="number"
+                      min={0}
+                      max={500}
+                      value={
+                        residencyMode === 'resident'
+                          ? residentAdults
+                          : nonResidentAdults
+                      }
+                      onChange={(e) => {
+                        const val = Math.max(0, Number(e.target.value) || 0);
+                        if (residencyMode === 'resident') {
+                          setResidentAdults(val);
+                        } else {
+                          setNonResidentAdults(val);
+                        }
+                      }}
+                      className="w-full px-3 py-2 text-xs font-mono tabular-nums bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-lg"
+                    />
+                  </div>
+                  <div>
+                    <label className="block text-xs font-medium text-slate-700 dark:text-slate-300 mb-1">
+                      Teens ({formatKsh(SENSORY_GARDEN_RATES[residencyMode].teen)})
+                    </label>
+                    <input
+                      type="number"
+                      min={0}
+                      max={500}
+                      value={
+                        residencyMode === 'resident'
+                          ? residentTeens
+                          : nonResidentTeens
+                      }
+                      onChange={(e) => {
+                        const val = Math.max(0, Number(e.target.value) || 0);
+                        if (residencyMode === 'resident') {
+                          setResidentTeens(val);
+                        } else {
+                          setNonResidentTeens(val);
+                        }
+                      }}
+                      className="w-full px-3 py-2 text-xs font-mono tabular-nums bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-lg"
+                    />
+                  </div>
+                  <div>
+                    <label className="block text-xs font-medium text-slate-700 dark:text-slate-300 mb-1">
+                      Children ({formatKsh(SENSORY_GARDEN_RATES[residencyMode].child)})
+                    </label>
+                    <input
+                      type="number"
+                      min={0}
+                      max={500}
+                      value={
+                        residencyMode === 'resident'
+                          ? residentChildren
+                          : nonResidentChildren
+                      }
+                      onChange={(e) => {
+                        const val = Math.max(0, Number(e.target.value) || 0);
+                        if (residencyMode === 'resident') {
+                          setResidentChildren(val);
+                        } else {
+                          setNonResidentChildren(val);
+                        }
+                      }}
+                      className="w-full px-3 py-2 text-xs font-mono tabular-nums bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-lg"
+                    />
+                  </div>
                 </div>
-                <div>
-                  <label className="block text-xs font-medium text-slate-700 dark:text-slate-300 mb-1">
-                    Children ({formatKsh(feeCalculation.rates.child)})
-                  </label>
-                  <input
-                    type="number"
-                    min={0}
-                    value={childrenCount}
-                    onChange={(e) => setChildrenCount(Number(e.target.value))}
-                    className="w-full px-3 py-2 text-xs font-mono tabular-nums bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-lg"
-                  />
-                </div>
-              </div>
+              )}
 
               <GuideSelector
                 guides={sensoryGuides}
@@ -594,18 +809,23 @@ export const SensoryGardenDashboard: React.FC<SensoryGardenDashboardProps> = ({
               </label>
 
               {/* Calculated Total Banner */}
-              <div className="p-3.5 rounded-lg bg-slate-50 dark:bg-slate-800/70 border border-slate-200 dark:border-slate-700 flex items-center justify-between">
-                <div className="text-xs text-slate-600 dark:text-slate-300">
+              <div className="p-3.5 rounded-lg bg-slate-50 dark:bg-slate-800/70 border border-slate-200 dark:border-slate-700 flex items-center justify-between gap-3">
+                <div className="text-xs text-slate-600 dark:text-slate-300 min-w-0">
                   <p className="font-medium">
                     {feeCalculation.totalGuests} Guest(s) ·{' '}
-                    {feeCalculation.rates.label}
+                    {liveResidencySummary.label}
                   </p>
-                  <p className="text-[11px] text-slate-500 font-mono tabular-nums">
-                    {feeCalculation.adults}A + {feeCalculation.teens}T +{' '}
-                    {feeCalculation.children}C
+                  <p className="text-[11px] text-slate-500 font-mono tabular-nums truncate">
+                    {liveResidencySummary.detail}
                   </p>
+                  {feeCalculation.effectiveResidencyStatus === 'mixed' && (
+                    <p className="text-[11px] text-slate-500 font-mono tabular-nums mt-0.5">
+                      {formatKsh(feeCalculation.res.totalAmountKsh)} +{' '}
+                      {formatKsh(feeCalculation.nonRes.totalAmountKsh)}
+                    </p>
+                  )}
                 </div>
-                <div className="text-right">
+                <div className="text-right shrink-0">
                   <p className="text-[11px] text-slate-500">Total Fee</p>
                   <p className="text-lg font-bold font-mono tabular-nums text-emerald-700 dark:text-emerald-400">
                     {formatKsh(feeCalculation.totalAmountKsh)}
@@ -694,15 +914,26 @@ export const SensoryGardenDashboard: React.FC<SensoryGardenDashboardProps> = ({
                       </div>
 
                       <div className="flex flex-wrap items-center gap-2 text-xs text-slate-600 dark:text-slate-400">
-                        <span>
-                          {b.residencyStatus === 'resident'
-                            ? 'Resident'
-                            : 'Non-Resident'}
-                        </span>
-                        <span aria-hidden="true">·</span>
-                        <span className="font-mono tabular-nums">
-                          {b.adultsCount}A / {b.teensCount}T / {b.childrenCount}C
-                        </span>
+                        {(() => {
+                          const resInfo = formatSensoryResidencySummary(b);
+                          return (
+                            <>
+                              <span
+                                className={
+                                  b.residencyStatus === 'mixed'
+                                    ? 'font-medium text-emerald-700 dark:text-emerald-400'
+                                    : undefined
+                                }
+                              >
+                                {resInfo.label}
+                              </span>
+                              <span aria-hidden="true">·</span>
+                              <span className="font-mono tabular-nums">
+                                {resInfo.detail}
+                              </span>
+                            </>
+                          );
+                        })()}
                         <span aria-hidden="true">·</span>
                         <span>
                           Guides: {b.assignedGuides.join(' & ')}

@@ -28,7 +28,10 @@ import {
   Check,
   ArrowDownToLine,
 } from 'lucide-react';
-import { formatKsh } from '../utils/experiencesLogic';
+import {
+  formatKsh,
+  formatSensoryResidencySummary,
+} from '../utils/experiencesLogic';
 
 interface GoogleCalendarPanelProps {
   division: 'sensory_garden' | 'limuru_ebikes';
@@ -167,8 +170,8 @@ export const GoogleCalendarPanel: React.FC<GoogleCalendarPanelProps> = ({
         description: [
           `Client: ${sg.clientName}`,
           sg.clientPhone ? `Phone: ${sg.clientPhone}` : '',
-          `Residency: ${sg.residencyStatus === 'resident' ? 'Resident' : 'Non-Resident'}`,
-          `Guests: ${sg.adultsCount} Adults, ${sg.teensCount} Teens, ${sg.childrenCount} Children`,
+          `Residency: ${formatSensoryResidencySummary(sg).label}`,
+          `Guests: ${formatSensoryResidencySummary(sg).detail} (${sg.totalGuests} total)`,
           `Total Fee: ${formatKsh(sg.totalAmountKsh)} (${sg.paymentMethod})`,
           `Guides: ${sg.assignedGuides.join(', ')}`,
           `Status: ${sg.status}`,

@@ -330,6 +330,18 @@ export async function fetchAllSensoryBookings(): Promise<SensoryGardenBooking[]>
         adultsCount: Number(d.adultsCount || 0),
         teensCount: Number(d.teensCount || 0),
         childrenCount: Number(d.childrenCount || 0),
+        residentAdultsCount:
+          typeof d.residentAdultsCount === 'number' ? d.residentAdultsCount : undefined,
+        residentTeensCount:
+          typeof d.residentTeensCount === 'number' ? d.residentTeensCount : undefined,
+        residentChildrenCount:
+          typeof d.residentChildrenCount === 'number' ? d.residentChildrenCount : undefined,
+        nonResidentAdultsCount:
+          typeof d.nonResidentAdultsCount === 'number' ? d.nonResidentAdultsCount : undefined,
+        nonResidentTeensCount:
+          typeof d.nonResidentTeensCount === 'number' ? d.nonResidentTeensCount : undefined,
+        nonResidentChildrenCount:
+          typeof d.nonResidentChildrenCount === 'number' ? d.nonResidentChildrenCount : undefined,
         totalGuests: Number(d.totalGuests || 0),
         totalAmountKsh: Number(d.totalAmountKsh || 0),
         assignedGuides: Array.isArray(d.assignedGuides) ? d.assignedGuides : [],
@@ -397,6 +409,24 @@ export async function upsertSensoryBooking(
         createdAt: existingData?.createdAt instanceof Timestamp ? existingData.createdAt : serverTimestamp(),
         updatedAt: serverTimestamp(),
       };
+      if (typeof normalized.residentAdultsCount === 'number') {
+        payload.residentAdultsCount = Math.max(0, normalized.residentAdultsCount);
+      }
+      if (typeof normalized.residentTeensCount === 'number') {
+        payload.residentTeensCount = Math.max(0, normalized.residentTeensCount);
+      }
+      if (typeof normalized.residentChildrenCount === 'number') {
+        payload.residentChildrenCount = Math.max(0, normalized.residentChildrenCount);
+      }
+      if (typeof normalized.nonResidentAdultsCount === 'number') {
+        payload.nonResidentAdultsCount = Math.max(0, normalized.nonResidentAdultsCount);
+      }
+      if (typeof normalized.nonResidentTeensCount === 'number') {
+        payload.nonResidentTeensCount = Math.max(0, normalized.nonResidentTeensCount);
+      }
+      if (typeof normalized.nonResidentChildrenCount === 'number') {
+        payload.nonResidentChildrenCount = Math.max(0, normalized.nonResidentChildrenCount);
+      }
       if (normalized.clientPhone) payload.clientPhone = cleanStr(normalized.clientPhone, 40);
       if (normalized.clientEmail) payload.clientEmail = cleanStr(normalized.clientEmail, 160);
       if (normalized.linkedEbikeBookingId) payload.linkedEbikeBookingId = cleanStr(normalized.linkedEbikeBookingId, 128);
@@ -781,6 +811,18 @@ export function subscribeSensoryBookings(
           adultsCount: Number(d.adultsCount || 0),
           teensCount: Number(d.teensCount || 0),
           childrenCount: Number(d.childrenCount || 0),
+          residentAdultsCount:
+            typeof d.residentAdultsCount === 'number' ? d.residentAdultsCount : undefined,
+          residentTeensCount:
+            typeof d.residentTeensCount === 'number' ? d.residentTeensCount : undefined,
+          residentChildrenCount:
+            typeof d.residentChildrenCount === 'number' ? d.residentChildrenCount : undefined,
+          nonResidentAdultsCount:
+            typeof d.nonResidentAdultsCount === 'number' ? d.nonResidentAdultsCount : undefined,
+          nonResidentTeensCount:
+            typeof d.nonResidentTeensCount === 'number' ? d.nonResidentTeensCount : undefined,
+          nonResidentChildrenCount:
+            typeof d.nonResidentChildrenCount === 'number' ? d.nonResidentChildrenCount : undefined,
           totalGuests: Number(d.totalGuests || 0),
           totalAmountKsh: Number(d.totalAmountKsh || 0),
           assignedGuides: Array.isArray(d.assignedGuides) ? d.assignedGuides : [],

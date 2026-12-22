@@ -26,8 +26,7 @@ import {
 export const OWNER_EMAIL = 'utilityandservicechargecoordin@gmail.com';
 
 const app = getApps().length === 0 ? initializeApp(firebaseConfig) : getApp();
-const databaseId = (firebaseConfig as { firestoreDatabaseId?: string }).firestoreDatabaseId;
-export const db = databaseId ? getFirestore(app, databaseId) : getFirestore(app);
+export const db = getFirestore(app, firebaseConfig.firestoreDatabaseId);
 export const fbAuth = getAuth(app);
 
 export enum OperationType {

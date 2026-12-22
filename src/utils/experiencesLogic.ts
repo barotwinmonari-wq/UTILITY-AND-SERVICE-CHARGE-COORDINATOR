@@ -1,6 +1,7 @@
 import jsPDF from 'jspdf';
 import autoTable from 'jspdf-autotable';
 import {
+  BookingResidencyType,
   EbikeBooking,
   EbikePackageId,
   ResidencyStatus,
@@ -45,6 +46,87 @@ export function calculateSensoryTourFee(
     childSubtotal,
     totalGuests,
     totalAmountKsh,
+  };
+}
+
+export function calculateSensoryGroupFee(params: {
+  mode: BookingResidencyType;
+  residentAdults: number;
+  residentTeens: number;
+  residentChildren: number;
+  nonResidentAdults: number;
+  nonResidentTeens: number;
+  nonResidentChildren: number;
+}) {
+  const res = calculateSensoryTourFee(
+    'resident',
+    params.mode === 'non_resident' ? 0 : params.residentAdults,
+    params.mode === 'non_resident' ? 0 : params.residentTeens,
+    params.mode === 'non_resident' ? 0 : params.residentChildren
+  );
+  const nonRes = calculateSensoryTourFee(
+    'non_resident',
+    params.mode === 'resident' ? 0 : params.nonResidentAdults,
+    params.mode === 'resident' ? 0 : params.nonResidentTeens,
+    params.mode === 'resident' ? 0 : params.nonResidentChildren
+  );
+
+  const effectiveResidencyStatus: BookingResidencyType =
+    res.totalGuests > 0 && nonRes.totalGuests > 0
+      ? 'mixed'
+      : nonRes.totalGuests > 0
+        ? 'non_resident'
+        : res.totalGuests > 0
+          ? 'resident'
+          : params.mode;
+
+  const totalGuests = res.totalGuests + nonRes.totalGuests;
+  const totalAmountKsh = res.totalAmountKsh + nonRes.totalAmountKsh;
+
+  return {
+    effectiveResidencyStatus,
+    res,
+    nonRes,
+    totalAdults: res.adults + nonRes.adults,
+    totalTeens: res.teens + nonRes.teens,
+    totalChildren: res.children + nonRes.children,
+    totalGuests,
+    totalAmountKsh,
+  };
+}
+
+export function formatSensoryResidencySummary(
+  booking: Pick<
+    SensoryGardenBooking,
+    | 'residencyStatus'
+    | 'adultsCount'
+    | 'teensCount'
+    | 'childrenCount'
+    | 'residentAdultsCount'
+    | 'residentTeensCount'
+    | 'residentChildrenCount'
+    | 'nonResidentAdultsCount'
+    | 'nonResidentTeensCount'
+    | 'nonResidentChildrenCount'
+  >
+): { label: string; detail: string } {
+  if (booking.residencyStatus === 'mixed') {
+    const rA = booking.residentAdultsCount ?? 0;
+    const rT = booking.residentTeensCount ?? 0;
+    const rC = booking.residentChildrenCount ?? 0;
+    const nA = booking.nonResidentAdultsCount ?? 0;
+    const nT = booking.nonResidentTeensCount ?? 0;
+    const nC = booking.nonResidentChildrenCount ?? 0;
+    const rTotal = rA + rT + rC;
+    const nTotal = nA + nT + nC;
+    return {
+      label: `Mixed (${rTotal} Res + ${nTotal} Non-Res)`,
+      detail: `Res: ${rA}A/${rT}T/${rC}C · Non-Res: ${nA}A/${nT}T/${nC}C`,
+    };
+  }
+  return {
+    label: booking.residencyStatus === 'resident' ? 'Resident' : 'Non-Resident',
+    detail: `${booking.adultsCount}A / ${booking.teensCount}T / ${booking.childrenCount}C`,
   };
 }
 
@@ -386,11 +468,12 @@ export function exportWeeklyReportCsv(params: {
       .join(',')
   );
   params.sgBookings.forEach((b) => {
+    const resInfo = formatSensoryResidencySummary(b);
     lines.push(
       [
         b.visitDate,
         b.clientName,
-        b.residencyStatus,
+        resInfo.label,
         b.totalGuests,
         b.totalAmountKsh,
         b.assignedGuides.join(' & '),

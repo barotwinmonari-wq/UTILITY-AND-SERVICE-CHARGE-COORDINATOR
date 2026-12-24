@@ -281,12 +281,13 @@ export const SensoryGardenAnalytics: React.FC<SensoryGardenAnalyticsProps> = ({
     onNotify('Sensory Garden Weekly (Sun–Sat) CSV report downloaded.');
   };
 
-  const handleExportPdf = () => {
+  const handleExportPdf = async () => {
     const { sg, pos } = filterWeekRecords();
-    exportWeeklyReportPdf({
+    await exportWeeklyReportPdf({
       weekInfo: selectedWeekInfo,
       strictSunToFriOnly: false,
       weekCycle: 'sun_sat',
+      includeSensoryLogo: true,
       guideRows,
       sgBookings: sg,
       posSales: pos,

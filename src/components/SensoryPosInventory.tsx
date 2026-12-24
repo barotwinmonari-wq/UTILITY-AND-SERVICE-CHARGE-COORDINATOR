@@ -1,10 +1,11 @@
-import React, { useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
   GuideProfile,
   SensoryPosSale,
   SensoryPosSaleItem,
   SensoryProduct,
 } from '../types';
+import { DEFAULT_SENSORY_PRODUCTS } from '../data/experiencesCatalog';
 import { GuideSelector } from './GuideSelector';
 import {
   calculatePerGuideShare,
@@ -21,6 +22,9 @@ import {
   Check,
   Search,
   RefreshCw,
+  ChevronDown,
+  CheckCircle2,
+  X,
 } from 'lucide-react';
 
 interface SensoryPosInventoryProps {
@@ -76,6 +80,9 @@ export const SensoryPosInventory: React.FC<SensoryPosInventoryProps> = ({
   const [isAddProductOpen, setIsAddProductOpen] = useState(false);
   const [newProdName, setNewProdName] = useState('');
   const [newProdCat, setNewProdCat] = useState('Botanical Extracts');
+  const [isCatDropdownOpen, setIsCatDropdownOpen] = useState(false);
+  const [catQueryActive, setCatQueryActive] = useState(false);
+  const catComboboxRef = useRef<HTMLDivElement | null>(null);
   const [newProdUnit, setNewProdUnit] = useState('unit');
   const [newProdPrice, setNewProdPrice] = useState<number>(500);
   const [newProdStock, setNewProdStock] = useState<number>(20);
@@ -83,6 +90,10 @@ export const SensoryPosInventory: React.FC<SensoryPosInventoryProps> = ({
 
   const [deleteTarget, setDeleteTarget] = useState<SensoryProduct | null>(null);
   const [isDeletingProduct, setIsDeletingProduct] = useState(false);
+  const [completedSalePopup, setCompletedSalePopup] = useState<{
+    sale: SensoryPosSale;
+    unitsDeducted: number;
+  } | null>(null);
 
   const activeProducts = useMemo(
     () => products.filter((p) => p.isActive),
@@ -94,6 +105,43 @@ export const SensoryPosInventory: React.FC<SensoryPosInventoryProps> = ({
     activeProducts.forEach((p) => cats.add(p.category));
     return ['All', ...Array.from(cats)];
   }, [activeProducts]);
+
+  const allProductCategories = useMemo(() => {
+    const cats = new Set<string>();
+    DEFAULT_SENSORY_PRODUCTS.forEach((p) => {
+      if (p.category.trim()) cats.add(p.category.trim());
+    });
+    products.forEach((p) => {
+      if (p.category && p.category.trim()) cats.add(p.category.trim());
+    });
+    return Array.from(cats).sort((a, b) => a.localeCompare(b));
+  }, [products]);
+
+  const filteredCategoryOptions = useMemo(() => {
+    const q = newProdCat.trim().toLowerCase();
+    if (!catQueryActive || !q) return allProductCategories;
+    return allProductCategories.filter((c) => c.toLowerCase().includes(q));
+  }, [allProductCategories, newProdCat, catQueryActive]);
+
+  const hasExactCategoryMatch = useMemo(() => {
+    const q = newProdCat.trim().toLowerCase();
+    return allProductCategories.some((c) => c.toLowerCase() === q);
+  }, [allProductCategories, newProdCat]);
+
+  useEffect(() => {
+    if (!isCatDropdownOpen) return;
+    const handleOutsideClick = (event: MouseEvent) => {
+      if (
+        catComboboxRef.current &&
+        !catComboboxRef.current.contains(event.target as Node)
+      ) {
+        setIsCatDropdownOpen(false);
+        setCatQueryActive(false);
+      }
+    };
+    document.addEventListener('mousedown', handleOutsideClick);
+    return () => document.removeEventListener('mousedown', handleOutsideClick);
+  }, [isCatDropdownOpen]);
 
   const lowStockProducts = useMemo(
     () => activeProducts.filter((p) => getStockLevelStatus(p) !== 'healthy'),
@@ -240,13 +288,18 @@ export const SensoryPosInventory: React.FC<SensoryPosInventoryProps> = ({
         });
       }
 
+      const saleItemsSnapshot = cart.map((item) => ({ ...item }));
+      const unitsDeducted = saleItemsSnapshot.reduce(
+        (acc, item) => acc + item.quantity,
+        0
+      );
       const sale: SensoryPosSale = {
         id: `pos_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
         saleDate,
         customerName: customerName.trim() || undefined,
-        items: cart,
+        items: saleItemsSnapshot,
         totalAmountKsh: cartTotalKsh,
-        assignedGuides,
+        assignedGuides: [...assignedGuides],
         perGuideShareKsh: calculatePerGuideShare(cartTotalKsh, assignedGuides),
         paymentMethod,
         notes: saleNotes.trim() || undefined,
@@ -254,9 +307,17 @@ export const SensoryPosInventory: React.FC<SensoryPosInventoryProps> = ({
       };
 
       await onCompleteSale(sale, Array.from(updatedMap.values()));
+
+      // Automatically clear POS checkout for a new sale
       setCart([]);
       setCustomerName('');
       setSaleNotes('');
+      setPaymentMethod('M-Pesa');
+      setSaleDate(new Date().toISOString().split('T')[0]);
+      setAssignedGuides([guides[0]?.name || 'Mirundia']);
+
+      // Show confirmation popup notifying that the sale has been recorded
+      setCompletedSalePopup({ sale, unitsDeducted });
     } finally {
       setIsSubmittingSale(false);
     }
@@ -304,6 +365,8 @@ export const SensoryPosInventory: React.FC<SensoryPosInventoryProps> = ({
       lastRestockAt: Date.now(),
     });
     setNewProdName('');
+    setIsCatDropdownOpen(false);
+    setCatQueryActive(false);
     setIsAddProductOpen(false);
   };
 
@@ -900,17 +963,117 @@ export const SensoryPosInventory: React.FC<SensoryPosInventoryProps> = ({
                 />
               </div>
               <div className="grid grid-cols-2 gap-3">
-                <div>
+                <div ref={catComboboxRef} className="relative">
                   <label className="block text-xs font-medium text-slate-600 dark:text-slate-400 mb-1">
                     Category
                   </label>
-                  <input
-                    type="text"
-                    required
-                    value={newProdCat}
-                    onChange={(e) => setNewProdCat(e.target.value)}
-                    className="w-full px-3 py-2 text-xs bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-lg"
-                  />
+                  <div className="relative">
+                    <input
+                      type="text"
+                      required
+                      role="combobox"
+                      aria-expanded={isCatDropdownOpen}
+                      aria-autocomplete="list"
+                      value={newProdCat}
+                      onFocus={() => {
+                        setIsCatDropdownOpen(true);
+                        setCatQueryActive(false);
+                      }}
+                      onChange={(e) => {
+                        setNewProdCat(e.target.value);
+                        setIsCatDropdownOpen(true);
+                        setCatQueryActive(true);
+                      }}
+                      onKeyDown={(e) => {
+                        if (e.key === 'Escape') {
+                          setIsCatDropdownOpen(false);
+                          setCatQueryActive(false);
+                        }
+                      }}
+                      placeholder="Select or type category..."
+                      className="w-full pl-3 pr-8 py-2 text-xs bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-lg focus:outline-hidden focus:ring-2 focus:ring-emerald-600/30"
+                    />
+                    <button
+                      type="button"
+                      tabIndex={-1}
+                      aria-label="Toggle category list"
+                      onClick={() => {
+                        setIsCatDropdownOpen((prev) => {
+                          const next = !prev;
+                          if (next) setCatQueryActive(false);
+                          return next;
+                        });
+                      }}
+                      className="absolute right-1.5 top-1/2 -translate-y-1/2 p-1 text-slate-400 hover:text-slate-700 dark:hover:text-slate-200 cursor-pointer"
+                    >
+                      <ChevronDown
+                        className={`w-3.5 h-3.5 transition-transform ${
+                          isCatDropdownOpen ? 'rotate-180' : ''
+                        }`}
+                      />
+                    </button>
+                  </div>
+
+                  {isCatDropdownOpen && (
+                    <div
+                      role="listbox"
+                      className="absolute left-0 right-0 mt-1 max-h-52 overflow-y-auto bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-lg shadow-lg z-30 py-1"
+                    >
+                      {filteredCategoryOptions.map((cat) => {
+                        const isSelected =
+                          newProdCat.trim().toLowerCase() === cat.toLowerCase();
+                        return (
+                          <button
+                            key={cat}
+                            type="button"
+                            role="option"
+                            aria-selected={isSelected}
+                            onMouseDown={(e) => e.preventDefault()}
+                            onClick={() => {
+                              setNewProdCat(cat);
+                              setIsCatDropdownOpen(false);
+                              setCatQueryActive(false);
+                            }}
+                            className={`w-full px-3 py-2 text-left text-xs flex items-center justify-between gap-2 transition-colors cursor-pointer ${
+                              isSelected
+                                ? 'bg-emerald-50 dark:bg-emerald-950/60 text-emerald-800 dark:text-emerald-300 font-semibold'
+                                : 'text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800'
+                            }`}
+                          >
+                            <span className="truncate">{cat}</span>
+                            {isSelected && (
+                              <Check className="w-3.5 h-3.5 text-emerald-600 dark:text-emerald-400 shrink-0" />
+                            )}
+                          </button>
+                        );
+                      })}
+
+                      {newProdCat.trim() && !hasExactCategoryMatch && (
+                        <button
+                          type="button"
+                          onMouseDown={(e) => e.preventDefault()}
+                          onClick={() => {
+                            setNewProdCat(newProdCat.trim());
+                            setIsCatDropdownOpen(false);
+                            setCatQueryActive(false);
+                          }}
+                          className="w-full px-3 py-2 text-left text-xs border-t border-slate-100 dark:border-slate-800 text-emerald-700 dark:text-emerald-400 hover:bg-emerald-50 dark:hover:bg-emerald-950/40 font-medium flex items-center gap-1.5 cursor-pointer"
+                        >
+                          <Plus className="w-3.5 h-3.5 shrink-0" />
+                          <span className="truncate">
+                            Use new category: &ldquo;{newProdCat.trim()}&rdquo;
+                          </span>
+                        </button>
+                      )}
+
+                      {filteredCategoryOptions.length === 0 &&
+                        !newProdCat.trim() && (
+                          <div className="px-3 py-2 text-xs text-slate-500">
+                            No categories available. Type to create one.
+                          </div>
+                        )}
+                    </div>
+                  )}
                 </div>
                 <div>
                   <label className="block text-xs font-medium text-slate-600 dark:text-slate-400 mb-1">
@@ -970,7 +1133,11 @@ export const SensoryPosInventory: React.FC<SensoryPosInventoryProps> = ({
             <div className="flex justify-end gap-2 pt-2">
               <button
                 type="button"
-                onClick={() => setIsAddProductOpen(false)}
+                onClick={() => {
+                  setIsCatDropdownOpen(false);
+                  setCatQueryActive(false);
+                  setIsAddProductOpen(false);
+                }}
                 className="px-4 py-2 text-xs font-medium border border-slate-200 dark:border-slate-700 rounded-lg cursor-pointer"
               >
                 Cancel
@@ -1025,6 +1192,116 @@ export const SensoryPosInventory: React.FC<SensoryPosInventoryProps> = ({
           </div>
         </div>
       )}
+
+      {/* Sale Recorded Confirmation Pop-up Modal */}
+      {completedSalePopup && (() => {
+        const s = completedSalePopup.sale;
+        return (
+          <div
+            role="dialog"
+            aria-modal="true"
+            aria-labelledby="pos-sale-recorded-title"
+            className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/60 backdrop-blur-xs p-4"
+            onClick={() => setCompletedSalePopup(null)}
+          >
+            <div
+              className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-2xl shadow-2xl max-w-md w-full overflow-hidden"
+              onClick={(e) => e.stopPropagation()}
+            >
+              <div className="bg-emerald-700 text-white px-6 py-5 flex items-start justify-between gap-3">
+                <div className="flex items-start gap-3">
+                  <div className="w-10 h-10 rounded-full bg-white/15 flex items-center justify-center shrink-0">
+                    <CheckCircle2 className="w-6 h-6 text-white" />
+                  </div>
+                  <div>
+                    <h3
+                      id="pos-sale-recorded-title"
+                      className="text-lg font-bold leading-tight"
+                    >
+                      Sale Recorded
+                    </h3>
+                    <p className="text-xs text-emerald-100 mt-0.5">
+                      Stock deducted ({completedSalePopup.unitsDeducted} unit
+                      {completedSalePopup.unitsDeducted === 1 ? '' : 's'}) and POS checkout cleared for the next sale.
+                    </p>
+                  </div>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => setCompletedSalePopup(null)}
+                  className="p-1 text-emerald-100 hover:text-white rounded-lg cursor-pointer"
+                  aria-label="Close sale confirmation popup"
+                >
+                  <X className="w-5 h-5" />
+                </button>
+              </div>
+
+              <div className="p-6 space-y-4">
+                <div className="space-y-2.5 text-xs">
+                  <div className="flex items-center justify-between gap-3 pb-2 border-b border-slate-100 dark:border-slate-800">
+                    <span className="text-slate-500 dark:text-slate-400">
+                      Customer
+                    </span>
+                    <span className="font-semibold text-slate-900 dark:text-slate-100 text-right">
+                      {s.customerName || 'Walk-in Guest'}
+                    </span>
+                  </div>
+                  <div className="flex items-start justify-between gap-3 pb-2 border-b border-slate-100 dark:border-slate-800">
+                    <span className="text-slate-500 dark:text-slate-400 shrink-0">
+                      Items Sold
+                    </span>
+                    <span className="font-medium text-slate-800 dark:text-slate-200 text-right">
+                      {s.items
+                        .map(
+                          (item) =>
+                            `${item.quantity}× ${item.productName}${item.variant ? ` (${item.variant})` : ''}`
+                        )
+                        .join(', ')}
+                    </span>
+                  </div>
+                  <div className="flex items-center justify-between gap-3 pb-2 border-b border-slate-100 dark:border-slate-800">
+                    <span className="text-slate-500 dark:text-slate-400">
+                      Payment & Date
+                    </span>
+                    <span className="font-mono tabular-nums text-slate-800 dark:text-slate-200">
+                      {s.paymentMethod} · {s.saleDate}
+                    </span>
+                  </div>
+                  <div className="flex items-center justify-between gap-3 pb-2 border-b border-slate-100 dark:border-slate-800">
+                    <span className="text-slate-500 dark:text-slate-400">
+                      Attributed Guide(s)
+                    </span>
+                    <span className="font-medium text-slate-800 dark:text-slate-200 text-right">
+                      {s.assignedGuides.join(' & ')}
+                      {s.assignedGuides.length > 1 && (
+                        <span className="text-slate-500 ml-1 font-mono tabular-nums">
+                          ({formatKsh(s.perGuideShareKsh)} ea)
+                        </span>
+                      )}
+                    </span>
+                  </div>
+                  <div className="flex items-center justify-between gap-3 pt-1">
+                    <span className="text-sm font-semibold text-slate-700 dark:text-slate-300">
+                      Total Sale
+                    </span>
+                    <span className="text-lg font-bold font-mono tabular-nums text-emerald-700 dark:text-emerald-400">
+                      {formatKsh(s.totalAmountKsh)}
+                    </span>
+                  </div>
+                </div>
+
+                <button
+                  type="button"
+                  onClick={() => setCompletedSalePopup(null)}
+                  className="w-full py-2.5 px-4 text-xs font-semibold text-white bg-emerald-700 hover:bg-emerald-800 rounded-lg transition-colors cursor-pointer"
+                >
+                  Record New Sale
+                </button>
+              </div>
+            </div>
+          </div>
+        );
+      })()}
     </div>
   );
 };

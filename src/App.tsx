@@ -599,14 +599,25 @@ export default function App() {
     sale: SensoryPosSale,
     updatedProducts: SensoryProduct[]
   ) => {
-    let latestProducts = sensoryProducts;
-    for (const prod of updatedProducts) {
-      latestProducts = await upsertProduct(prod);
+    const updatedMap = new Map(updatedProducts.map((p) => [p.id, p]));
+    setSensoryProducts((prev) =>
+      prev.map((item) => updatedMap.get(item.id) || item)
+    );
+    setPosSales((prev) => [sale, ...prev.filter((s) => s.id !== sale.id)]);
+    showToast(`Sale recorded (${sale.items.length} item(s)) & stock deducted.`);
+
+    try {
+      let latestProducts = sensoryProducts;
+      for (const prod of updatedProducts) {
+        latestProducts = await upsertProduct(prod);
+      }
+      setSensoryProducts(latestProducts);
+      const updatedSales = await createPosSaleRecord(sale);
+      setPosSales(updatedSales);
+    } catch (err) {
+      console.warn('POS sale cloud sync warning:', err);
+      showToast('Sale recorded locally (cloud sync pending).');
     }
-    setSensoryProducts(latestProducts);
-    const updatedSales = await createPosSaleRecord(sale);
-    setPosSales(updatedSales);
-    showToast(`POS sale recorded (${sale.items.length} item(s)) & stock deducted`);
   };
 
   const handleUpdateProduct = async (product: SensoryProduct) => {
@@ -902,9 +913,10 @@ export default function App() {
         ebikeBookings,
         { weekKey: weekInfo.weekKey, strictSunToFriOnly: true }
       );
-      exportWeeklyReportPdf({
+      void exportWeeklyReportPdf({
         weekInfo,
         strictSunToFriOnly: true,
+        includeSensoryLogo: true,
         guideRows,
         sgBookings: sensoryBookings.filter(
           (b) => getSundayToFridayWeekInfo(b.visitDate).weekKey === weekInfo.weekKey
@@ -916,8 +928,9 @@ export default function App() {
           (b) => getSundayToFridayWeekInfo(b.rideDate).weekKey === weekInfo.weekKey
         ),
         products: sensoryProducts.filter((p) => p.isActive),
+      }).then(() => {
+        showToast('Sunday–Friday Weekly PDF report downloaded.');
       });
-      showToast('Sunday–Friday Weekly PDF report downloaded.');
     }
   };
 

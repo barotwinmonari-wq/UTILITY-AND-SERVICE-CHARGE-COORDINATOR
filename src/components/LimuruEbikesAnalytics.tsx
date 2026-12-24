@@ -221,10 +221,12 @@ export const LimuruEbikesAnalytics: React.FC<LimuruEbikesAnalyticsProps> = ({
     onNotify('Limuru E-Bikes Weekly CSV report downloaded.');
   };
 
-  const handleExportPdf = () => {
-    exportWeeklyReportPdf({
+  const handleExportPdf = async () => {
+    await exportWeeklyReportPdf({
       weekInfo: selectedWeekInfo,
       strictSunToFriOnly,
+      includeSensoryLogo: false,
+      includeEbikeLogo: true,
       guideRows,
       sgBookings: [],
       posSales: [],

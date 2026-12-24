@@ -300,11 +300,12 @@ export const CombinedExperiencesAnalytics: React.FC<
     onNotify('Sunday–Friday Weekly CSV report downloaded.');
   };
 
-  const handleExportPdf = () => {
+  const handleExportPdf = async () => {
     const { sg, pos, eb } = filterWeekRecords();
-    exportWeeklyReportPdf({
+    await exportWeeklyReportPdf({
       weekInfo: selectedWeekInfo,
       strictSunToFriOnly,
+      includeSensoryLogo: true,
       guideRows,
       sgBookings: sg,
       posSales: pos,

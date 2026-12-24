@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import ebikeHeroImg from '../assets/images/limuru_ebikes_tigoni_1797597942019.jpg';
 import {
   AppUser,
@@ -13,9 +13,12 @@ import {
 } from '../types';
 import { EBIKE_PACKAGES } from '../data/experiencesCatalog';
 import {
+  buildLimuruEbikeReport,
   calculateEbikeBookingGuidePayouts,
   calculatePerGuideShare,
   computeGuidePerformance,
+  exportLimuruEbikeReportCsv,
+  exportLimuruEbikeReportPdf,
   formatKsh,
   getAvailableSunFriWeeks,
   getSundayToFridayWeekInfo,
@@ -28,9 +31,17 @@ import { GuideSelector } from './GuideSelector';
 import { LimuruEbikesAnalytics } from './LimuruEbikesAnalytics';
 import { GoogleCalendarPanel } from './GoogleCalendarPanel';
 import {
+  BookingsCalendarPicker,
+  formatDisplayDate,
+} from './BookingsCalendarPicker';
+import {
   Bike,
   Calendar,
   CheckCircle2,
+  ChevronDown,
+  Download,
+  FileSpreadsheet,
+  FileText,
   Link2,
   Search,
   Trash2,
@@ -120,6 +131,12 @@ export const LimuruEbikesDashboard: React.FC<LimuruEbikesDashboardProps> = ({
   // Filters
   const [searchQuery, setSearchQuery] = useState('');
   const [statusFilter, setStatusFilter] = useState('all');
+  const [selectedRideDate, setSelectedRideDate] = useState<string | null>(null);
+  const [showBookingCalendar, setShowBookingCalendar] = useState<boolean>(true);
+  const [calendarView, setCalendarView] = useState<{ year: number; month: number }>(() => {
+    const now = new Date();
+    return { year: now.getFullYear(), month: now.getMonth() };
+  });
 
   // Weekly guide cycle filter (Sunday to Friday)
   const availableWeeks = useMemo(
@@ -130,6 +147,29 @@ export const LimuruEbikesDashboard: React.FC<LimuruEbikesDashboardProps> = ({
     () => getSundayToFridayWeekInfo(new Date().toISOString().split('T')[0]).weekKey
   );
   const [strictSunToFriOnly, setStrictSunToFriOnly] = useState<boolean>(true);
+  const [isReportMenuOpen, setIsReportMenuOpen] = useState(false);
+  const reportMenuRef = useRef<HTMLDivElement | null>(null);
+
+  useEffect(() => {
+    if (!isReportMenuOpen) return;
+    const handleOutside = (e: MouseEvent) => {
+      if (
+        reportMenuRef.current &&
+        !reportMenuRef.current.contains(e.target as Node)
+      ) {
+        setIsReportMenuOpen(false);
+      }
+    };
+    const handleEsc = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') setIsReportMenuOpen(false);
+    };
+    document.addEventListener('mousedown', handleOutside);
+    window.addEventListener('keydown', handleEsc);
+    return () => {
+      document.removeEventListener('mousedown', handleOutside);
+      window.removeEventListener('keydown', handleEsc);
+    };
+  }, [isReportMenuOpen]);
 
   const selectedPackage = useMemo(
     () =>
@@ -185,6 +225,36 @@ export const LimuruEbikesDashboard: React.FC<LimuruEbikesDashboardProps> = ({
     [guidePerformanceRows]
   );
 
+  const selectedWeekInfo = useMemo(
+    () =>
+      availableWeeks.find((w) => w.weekKey === selectedWeekKey) ||
+      getSundayToFridayWeekInfo(selectedWeekKey),
+    [availableWeeks, selectedWeekKey]
+  );
+
+  const weeklyEbikeReport = useMemo(
+    () =>
+      buildLimuruEbikeReport({
+        weekInfo: selectedWeekInfo,
+        strictSunToFriOnly,
+        guideNames: ebikeGuides.map((g) => g.name),
+        ebikeBookings,
+      }),
+    [selectedWeekInfo, strictSunToFriOnly, ebikeGuides, ebikeBookings]
+  );
+
+  const handleDownloadEbikeReportPdf = async () => {
+    setIsReportMenuOpen(false);
+    await exportLimuruEbikeReportPdf(weeklyEbikeReport);
+    onNotify(`Downloaded Limuru E-Bikes PDF Report (${selectedWeekInfo.label}).`);
+  };
+
+  const handleDownloadEbikeReportCsv = () => {
+    exportLimuruEbikeReportCsv(weeklyEbikeReport);
+    setIsReportMenuOpen(false);
+    onNotify(`Downloaded Limuru E-Bikes CSV Report (${selectedWeekInfo.label}).`);
+  };
+
   const formGuidePayouts = useMemo(
     () => calculateEbikeBookingGuidePayouts(assignedGuides, packageId),
     [assignedGuides, packageId]
@@ -214,9 +284,23 @@ export const LimuruEbikesDashboard: React.FC<LimuruEbikesDashboardProps> = ({
     });
   }, [ebikeBookings]);
 
+  const bookingStatsByDate = useMemo(() => {
+    const map: Record<string, { count: number; guests: number }> = {};
+    ebikeBookings.forEach((b) => {
+      if (b.status === 'cancelled' || !b.rideDate) return;
+      const prev = map[b.rideDate] || { count: 0, guests: 0 };
+      map[b.rideDate] = {
+        count: prev.count + 1,
+        guests: prev.guests + (b.participantsCount || 0),
+      };
+    });
+    return map;
+  }, [ebikeBookings]);
+
   const filteredBookings = useMemo(() => {
     const q = searchQuery.trim().toLowerCase();
     return ebikeBookings.filter((b) => {
+      if (selectedRideDate && b.rideDate !== selectedRideDate) return false;
       if (statusFilter !== 'all' && b.status !== statusFilter) return false;
       if (!q) return true;
       return (
@@ -225,7 +309,27 @@ export const LimuruEbikesDashboard: React.FC<LimuruEbikesDashboardProps> = ({
         b.assignedGuides.join(' ').toLowerCase().includes(q)
       );
     });
-  }, [ebikeBookings, searchQuery, statusFilter]);
+  }, [ebikeBookings, searchQuery, statusFilter, selectedRideDate]);
+
+  const selectedDaySummary = useMemo(() => {
+    if (!selectedRideDate) return null;
+    const activeForDay = ebikeBookings.filter(
+      (b) => b.rideDate === selectedRideDate && b.status !== 'cancelled'
+    );
+    const totalRiders = activeForDay.reduce(
+      (acc, b) => acc + (b.participantsCount || 0),
+      0
+    );
+    const totalRevenueKsh = activeForDay.reduce(
+      (acc, b) => acc + (b.totalAmountKsh || 0),
+      0
+    );
+    return {
+      count: activeForDay.length,
+      totalRiders,
+      totalRevenueKsh,
+    };
+  }, [ebikeBookings, selectedRideDate]);
 
   const handleSubmitBooking = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -696,7 +800,19 @@ export const LimuruEbikesDashboard: React.FC<LimuruEbikesDashboardProps> = ({
                   Manage ride schedules, guide splits, and Sensory Garden combo cross-links
                 </p>
               </div>
-              <div className="flex items-center gap-2">
+              <div className="flex flex-wrap items-center gap-2">
+                <button
+                  type="button"
+                  onClick={() => setShowBookingCalendar((prev) => !prev)}
+                  className={`inline-flex items-center gap-1.5 px-2.5 py-1.5 text-xs font-medium rounded-lg border transition-colors cursor-pointer whitespace-nowrap ${
+                    showBookingCalendar
+                      ? 'bg-emerald-50 dark:bg-emerald-950/60 border-emerald-200 dark:border-emerald-800 text-emerald-800 dark:text-emerald-300'
+                      : 'bg-white dark:bg-slate-800 border-slate-200 dark:border-slate-700 text-slate-700 dark:text-slate-300 hover:bg-slate-50 dark:hover:bg-slate-700'
+                  }`}
+                >
+                  <Calendar className="w-3.5 h-3.5" />
+                  <span>{showBookingCalendar ? 'Hide Calendar' : 'Calendar'}</span>
+                </button>
                 <div className="relative">
                   <Search className="w-3.5 h-3.5 text-slate-400 absolute left-2.5 top-1/2 -translate-y-1/2" />
                   <input
@@ -704,7 +820,7 @@ export const LimuruEbikesDashboard: React.FC<LimuruEbikesDashboardProps> = ({
                     value={searchQuery}
                     onChange={(e) => setSearchQuery(e.target.value)}
                     placeholder="Search rider or package..."
-                    className="pl-8 pr-3 py-1.5 text-xs bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-lg w-44"
+                    className="pl-8 pr-3 py-1.5 text-xs bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-lg w-40 sm:w-44"
                   />
                 </div>
                 <select
@@ -721,14 +837,88 @@ export const LimuruEbikesDashboard: React.FC<LimuruEbikesDashboardProps> = ({
               </div>
             </div>
 
+            {showBookingCalendar && (
+              <BookingsCalendarPicker
+                selectedDate={selectedRideDate}
+                onSelectDate={(dateStr) => setSelectedRideDate(dateStr)}
+                viewYear={calendarView.year}
+                viewMonth={calendarView.month}
+                onChangeMonth={(year, month) => setCalendarView({ year, month })}
+                statsByDate={bookingStatsByDate}
+              />
+            )}
+
+            {selectedRideDate && selectedDaySummary && (
+              <div className="px-5 py-2.5 bg-emerald-50/60 dark:bg-emerald-950/30 border-b border-emerald-100 dark:border-emerald-900/50 flex flex-wrap items-center justify-between gap-2 text-xs">
+                <div className="flex flex-wrap items-center gap-2 text-emerald-950 dark:text-emerald-200">
+                  <span className="font-semibold">
+                    {formatDisplayDate(selectedRideDate)}
+                  </span>
+                  <span aria-hidden="true" className="text-emerald-600/60">·</span>
+                  <span className="font-mono tabular-nums">
+                    {selectedDaySummary.count} booking{selectedDaySummary.count === 1 ? '' : 's'}
+                  </span>
+                  <span aria-hidden="true" className="text-emerald-600/60">·</span>
+                  <span className="font-mono tabular-nums">
+                    {selectedDaySummary.totalRiders} rider{selectedDaySummary.totalRiders === 1 ? '' : 's'}
+                  </span>
+                  <span aria-hidden="true" className="text-emerald-600/60">·</span>
+                  <span className="font-mono tabular-nums font-semibold">
+                    {formatKsh(selectedDaySummary.totalRevenueKsh)}
+                  </span>
+                </div>
+                <div className="flex items-center gap-2">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setRideDate(selectedRideDate);
+                      onNotify(`Registration form date set to ${formatDisplayDate(selectedRideDate)}.`);
+                    }}
+                    className="text-[11px] font-semibold text-emerald-800 dark:text-emerald-300 hover:underline cursor-pointer"
+                  >
+                    Use date in form
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setSelectedRideDate(null)}
+                    className="text-[11px] font-medium text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-slate-200 cursor-pointer"
+                  >
+                    Show all
+                  </button>
+                </div>
+              </div>
+            )}
+
             {filteredBookings.length === 0 ? (
-              <div className="p-10 text-center space-y-2">
+              <div className="p-10 text-center space-y-2.5">
                 <p className="text-sm font-medium text-slate-700 dark:text-slate-300">
-                  No Limuru E-Bikes bookings yet
+                  {selectedRideDate
+                    ? `No riders registered for ${formatDisplayDate(selectedRideDate)}`
+                    : 'No Limuru E-Bikes bookings yet'}
                 </p>
                 <p className="text-xs text-slate-500 dark:text-slate-400">
-                  Use the registration form on the left to book a trail ride or import an appointment from Google Calendar.
+                  {selectedRideDate
+                    ? 'Select another highlighted day on the calendar or view all registered dates.'
+                    : 'Use the registration form on the left to book a trail ride or import an appointment from Google Calendar.'}
                 </p>
+                {selectedRideDate && (
+                  <div className="flex items-center justify-center gap-2 pt-1">
+                    <button
+                      type="button"
+                      onClick={() => setRideDate(selectedRideDate)}
+                      className="px-3 py-1.5 text-xs font-semibold text-white bg-emerald-700 hover:bg-emerald-800 rounded-lg cursor-pointer"
+                    >
+                      Register for This Day
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setSelectedRideDate(null)}
+                      className="px-3 py-1.5 text-xs font-medium text-slate-700 dark:text-slate-200 border border-slate-200 dark:border-slate-700 rounded-lg hover:bg-slate-50 dark:hover:bg-slate-800 cursor-pointer"
+                    >
+                      Show All Dates
+                    </button>
+                  </div>
+                )}
               </div>
             ) : (
               <div className="divide-y divide-slate-100 dark:divide-slate-800">
@@ -916,7 +1106,7 @@ export const LimuruEbikesDashboard: React.FC<LimuruEbikesDashboardProps> = ({
       )}
 
       {activeSubTab === 'guides' && (
-        <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-xl overflow-hidden">
+        <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-xl">
           <div className="px-5 py-4 border-b border-slate-200 dark:border-slate-800 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
             <div>
               <h3 className="text-base font-semibold text-slate-900 dark:text-slate-100">
@@ -947,6 +1137,109 @@ export const LimuruEbikesDashboard: React.FC<LimuruEbikesDashboardProps> = ({
                 />
                 <span>Strict Sun–Fri only</span>
               </label>
+
+              <div ref={reportMenuRef} className="relative">
+                <button
+                  type="button"
+                  onClick={() => setIsReportMenuOpen((prev) => !prev)}
+                  aria-haspopup="menu"
+                  aria-expanded={isReportMenuOpen}
+                  className="inline-flex items-center gap-1.5 px-3.5 py-1.5 text-xs font-semibold text-white bg-emerald-700 hover:bg-emerald-800 rounded-lg transition-colors whitespace-nowrap cursor-pointer"
+                >
+                  <Download className="w-3.5 h-3.5" />
+                  <span>Download Report</span>
+                  <ChevronDown
+                    className={`w-3.5 h-3.5 transition-transform ${
+                      isReportMenuOpen ? 'rotate-180' : ''
+                    }`}
+                  />
+                </button>
+
+                {isReportMenuOpen && (
+                  <div
+                    role="menu"
+                    className="absolute right-0 mt-1.5 w-60 bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-xl shadow-lg z-30 py-1.5 overflow-hidden"
+                  >
+                    <div className="px-3 py-1.5 border-b border-slate-100 dark:border-slate-800 text-[10px] font-semibold uppercase tracking-wide text-slate-500 dark:text-slate-400">
+                      Sun–Fri Report ({selectedWeekInfo.sundayDate.slice(5)}–{selectedWeekInfo.fridayDate.slice(5)})
+                    </div>
+                    <button
+                      type="button"
+                      role="menuitem"
+                      onClick={handleDownloadEbikeReportPdf}
+                      className="w-full px-3 py-2.5 text-left text-xs hover:bg-slate-50 dark:hover:bg-slate-800 flex items-start gap-2.5 transition-colors cursor-pointer"
+                    >
+                      <FileText className="w-4 h-4 text-amber-600 dark:text-amber-400 shrink-0 mt-0.5" />
+                      <div>
+                        <p className="font-semibold text-slate-900 dark:text-slate-100">
+                          Download PDF Report
+                        </p>
+                        <p className="text-[11px] text-slate-500 dark:text-slate-400">
+                          Logo, KPIs, guide pay, packages & appendix
+                        </p>
+                      </div>
+                    </button>
+                    <button
+                      type="button"
+                      role="menuitem"
+                      onClick={handleDownloadEbikeReportCsv}
+                      className="w-full px-3 py-2.5 text-left text-xs hover:bg-slate-50 dark:hover:bg-slate-800 flex items-start gap-2.5 transition-colors cursor-pointer"
+                    >
+                      <FileSpreadsheet className="w-4 h-4 text-emerald-700 dark:text-emerald-400 shrink-0 mt-0.5" />
+                      <div>
+                        <p className="font-semibold text-slate-900 dark:text-slate-100">
+                          Download CSV Report
+                        </p>
+                        <p className="text-[11px] text-slate-500 dark:text-slate-400">
+                          Full multi-section spreadsheet (KSH)
+                        </p>
+                      </div>
+                    </button>
+                  </div>
+                )}
+              </div>
+            </div>
+          </div>
+
+          {/* Selected-week KPI summary strip */}
+          <div className="grid grid-cols-2 lg:grid-cols-4 divide-y lg:divide-y-0 lg:divide-x divide-slate-100 dark:divide-slate-800 border-b border-slate-200 dark:border-slate-800 bg-slate-50/60 dark:bg-slate-800/30">
+            <div className="px-5 py-3">
+              <p className="text-[11px] text-slate-500 dark:text-slate-400">
+                Weekly Ride Revenue
+              </p>
+              <p className="text-sm sm:text-base font-bold font-mono tabular-nums text-slate-900 dark:text-slate-100 mt-0.5">
+                {formatKsh(weeklyEbikeReport.kpis.totalRevenueKsh)}
+              </p>
+            </div>
+            <div className="px-5 py-3">
+              <p className="text-[11px] text-slate-500 dark:text-slate-400">
+                Bookings & Riders
+              </p>
+              <p className="text-sm sm:text-base font-bold font-mono tabular-nums text-emerald-700 dark:text-emerald-400 mt-0.5">
+                {weeklyEbikeReport.kpis.bookingsCount}{' '}
+                <span className="text-[11px] font-normal text-slate-500">
+                  ({weeklyEbikeReport.kpis.totalRiders} riders)
+                </span>
+              </p>
+            </div>
+            <div className="px-5 py-3">
+              <p className="text-[11px] text-slate-500 dark:text-slate-400">
+                Total Guide Ride Pay
+              </p>
+              <p className="text-sm sm:text-base font-bold font-mono tabular-nums text-sky-700 dark:text-sky-400 mt-0.5">
+                {formatKsh(weeklyEbikeReport.kpis.totalGuidePayKsh)}
+              </p>
+            </div>
+            <div className="px-5 py-3">
+              <p className="text-[11px] text-slate-500 dark:text-slate-400">
+                Assignments & Splits
+              </p>
+              <p className="text-sm sm:text-base font-bold font-mono tabular-nums text-slate-900 dark:text-slate-100 mt-0.5">
+                {weeklyEbikeReport.kpis.totalGuideAssignments}{' '}
+                <span className="text-[11px] font-normal text-slate-500">
+                  ({weeklyEbikeReport.kpis.totalSplitAssignments} split)
+                </span>
+              </p>
             </div>
           </div>
 
